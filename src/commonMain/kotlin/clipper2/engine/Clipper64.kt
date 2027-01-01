@@ -2,8 +2,8 @@ package clipper2.engine
 
 import clipper2.core.ClipType
 import clipper2.core.FillRule
-import clipper2.core.Paths64
 import clipper2.core.JsClassExport
+import clipper2.core.Paths64
 import kotlin.js.JsName
 import kotlin.jvm.JvmOverloads
 
@@ -54,12 +54,7 @@ class Clipper64 : ClipperBase() {
 
     @JvmOverloads
     @JsName("executePolytree")
-    fun execute(
-        clipType: ClipType,
-        fillRule: FillRule,
-        polytree: PolyTree64,
-        openPaths: Paths64 = Paths64()
-    ): Boolean {
+    fun execute(clipType: ClipType, fillRule: FillRule, polytree: PolyTree64, openPaths: Paths64 = Paths64()): Boolean {
         polytree.clear()
         openPaths.clear()
         usingPolytree = true

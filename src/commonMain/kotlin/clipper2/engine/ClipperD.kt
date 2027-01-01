@@ -7,11 +7,11 @@ import Clipper.scalePathD
 import Clipper.scalePaths64
 import clipper2.core.ClipType
 import clipper2.core.FillRule
+import clipper2.core.JsClassExport
 import clipper2.core.PathD
 import clipper2.core.PathType
 import clipper2.core.Paths64
 import clipper2.core.PathsD
-import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.jvm.JvmOverloads
 import kotlin.math.pow
@@ -101,12 +101,7 @@ class ClipperD constructor(roundingDecimalPrecision: Int = 2) : ClipperBase() {
 
     @JvmOverloads
     @JsName("executePolytree")
-    fun execute(
-        clipType: ClipType,
-        fillRule: FillRule,
-        polytree: PolyTreeD,
-        openPaths: PathsD = PathsD()
-    ): Boolean {
+    fun execute(clipType: ClipType, fillRule: FillRule, polytree: PolyTreeD, openPaths: PathsD = PathsD()): Boolean {
         polytree.clear()
         openPaths.clear()
         usingPolytree = true

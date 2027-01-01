@@ -48,9 +48,14 @@ abstract class ClipperBase protected constructor() {
     var usingPolytree = false
     var succeeded = false
 
-    class ClipperEngine{
-        companion object{
-            private fun addLocMin(vert: Vertex?, polytype: PathType, isOpen: Boolean, minimaList: MutableList<LocalMinima>) {
+    class ClipperEngine {
+        companion object {
+            private fun addLocMin(
+                vert: Vertex?,
+                polytype: PathType,
+                isOpen: Boolean,
+                minimaList: MutableList<LocalMinima>
+            ) {
                 // make sure the vertex is added only once ...
                 if (vert!!.flags and VertexFlags.LocalMin != VertexFlags.None) {
                     return
@@ -60,7 +65,13 @@ abstract class ClipperBase protected constructor() {
                 minimaList.add(lm)
             }
 
-            fun addPathsToVertexList(paths: Paths64, polytype: PathType, isOpen: Boolean, minimaList: MutableList<LocalMinima>, vertexList: MutableList<Vertex?>) {
+            fun addPathsToVertexList(
+                paths: Paths64,
+                polytype: PathType,
+                isOpen: Boolean,
+                minimaList: MutableList<LocalMinima>,
+                vertexList: MutableList<Vertex?>
+            ) {
                 for (path in paths) {
                     var v0: Vertex? = null
                     var prevV: Vertex? = null
@@ -191,7 +202,7 @@ abstract class ClipperBase protected constructor() {
             } else if (b.rightOp == null) {
                 -1
             } else {
-                a.leftOp!!.pt.x.compareTo(b.leftOp!!.pt.x) // java.lang.Long.compare(hs1.leftOp!!.pt.x, hs2.leftOp!!.pt.x)
+                a.leftOp!!.pt.x.compareTo(b.leftOp!!.pt.x)
             }
         }
     }
@@ -259,11 +270,15 @@ abstract class ClipperBase protected constructor() {
     }
 
     enum class JoinWith {
-        None, Left, Right
+        None,
+        Left,
+        Right
     }
 
     internal enum class HorzPosition {
-        Bottom, Middle, Top
+        Bottom,
+        Middle,
+        Top
     }
 
     /**
@@ -334,7 +349,9 @@ abstract class ClipperBase protected constructor() {
 
     protected fun reset() {
         if (!isSortedMinimaList) {
-            minimaList.sortWith { locMin1: LocalMinima, locMin2: LocalMinima -> locMin2.vertex!!.pt.y.compareTo(locMin1.vertex!!.pt.y) }
+            minimaList.sortWith { locMin1: LocalMinima, locMin2: LocalMinima ->
+                locMin2.vertex!!.pt.y.compareTo(locMin1.vertex!!.pt.y)
+            }
             isSortedMinimaList = true
         }
         for (i in minimaList.indices.reversed()) {
@@ -412,15 +429,13 @@ abstract class ClipperBase protected constructor() {
         ClipperEngine.addPathsToVertexList(paths, polytype, isOpen, minimaList, vertexList)
     }
 
-    fun addReuseableData(reuseableData: ReuseableDataContainer64)
-    {
+    fun addReuseableData(reuseableData: ReuseableDataContainer64) {
         if (reuseableData.minimaList.isEmpty()) return
         // nb: reuseableData will continue to own the vertices, so it's important
         // that the reuseableData object isn't destroyed before the Clipper object
         // that's using the data.
         isSortedMinimaList = false
-        for (lm in reuseableData.minimaList)
-        {
+        for (lm in reuseableData.minimaList) {
             minimaList.add(LocalMinima(lm.vertex, lm.polytype, lm.isOpen))
             if (lm.isOpen) hasOpenPaths = true
         }
@@ -498,11 +513,11 @@ abstract class ClipperBase protected constructor() {
 
     private fun setWindCountForClosedPathEdge(ae: Active?) {
         /*
-		 * Wind counts refer to polygon regions not edges, so here an edge's WindCnt
-		 * indicates the higher of the wind counts for the two regions touching the
-		 * edge. (nb: Adjacent regions can only ever have their wind counts differ by
-		 * one. Also, open paths have no meaningful wind directions or counts.)
-		 */
+         * Wind counts refer to polygon regions not edges, so here an edge's WindCnt
+         * indicates the higher of the wind counts for the two regions touching the
+         * edge. (nb: Adjacent regions can only ever have their wind counts differ by
+         * one. Also, open paths have no meaningful wind directions or counts.)
+         */
         var ae2 = ae!!.prevInAEL
         // find the nearest closed path edge of the same PolyType in AEL (heading left)
         val pt = getPolyType(ae)
@@ -1029,7 +1044,13 @@ abstract class ClipperBase protected constructor() {
 
         // if both edges are 'hot' ...
         if (isHotEdge(ae1) && isHotEdge(ae2)) {
-            if (oldE1WindCount != 0 && oldE1WindCount != 1 || oldE2WindCount != 0 && oldE2WindCount != 1 || ae1.localMin.polytype !== ae2.localMin.polytype && cliptype !== ClipType.Xor) {
+            if (oldE1WindCount != 0 &&
+                oldE1WindCount != 1 ||
+                oldE2WindCount != 0 &&
+                oldE2WindCount != 1 ||
+                ae1.localMin.polytype !== ae2.localMin.polytype &&
+                cliptype !== ClipType.Xor
+            ) {
                 resultOp = addLocalMaxPoly(ae1, ae2, pt)
             } else if (isFront(ae1) || ae1.outrec === ae2.outrec) {
                 // this 'else if' condition isn't strictly needed but
@@ -1080,9 +1101,14 @@ abstract class ClipperBase protected constructor() {
                         resultOp = addLocalMinPoly(ae1, ae2, pt)
                     }
 
-                    ClipType.Difference -> if (getPolyType(ae1) === PathType.Clip && e1Wc2 > 0 && e2Wc2 > 0 || getPolyType(
+                    ClipType.Difference -> if (getPolyType(ae1) === PathType.Clip &&
+                        e1Wc2 > 0 &&
+                        e2Wc2 > 0 ||
+                        getPolyType(
                             ae1
-                        ) === PathType.Subject && e1Wc2 <= 0 && e2Wc2 <= 0
+                        ) === PathType.Subject &&
+                        e1Wc2 <= 0 &&
+                        e2Wc2 <= 0
                     ) {
                         resultOp = addLocalMinPoly(ae1, ae2, pt)
                     }
@@ -1205,8 +1231,16 @@ abstract class ClipperBase protected constructor() {
             } else if (absDx2 > 100) {
                 ip = getClosestPtOnSegment(ip, ae2.bot!!, ae2.top!!)
             } else {
-                if (ip.y < topY) { ip.y = topY } else { ip.y = currentBotY }
-                if (absDx1 < absDx2) { ip.x = topX(ae1, ip.y) } else { ip.x = topX(ae2, ip.y) }
+                if (ip.y < topY) {
+                    ip.y = topY
+                } else {
+                    ip.y = currentBotY
+                }
+                if (absDx1 < absDx2) {
+                    ip.x = topX(ae1, ip.y)
+                } else {
+                    ip.x = topX(ae2, ip.y)
+                }
             }
         }
         val node = IntersectNode(ip, ae1, ae2)
@@ -1378,19 +1412,19 @@ abstract class ClipperBase protected constructor() {
     }
 
     private fun doHorizontal(horz: Active?) /*-
-	 * Notes: Horizontal edges (HEs) at scanline intersections (i.e. at the top or  *
-	 * bottom of a scanbeam) are processed as if layered.The order in which HEs     *
-	 * are processed doesn't matter. HEs intersect with the bottom vertices of      *
-	 * other HEs[#] and with non-horizontal edges [*]. Once these intersections     *
-	 * are completed, intermediate HEs are 'promoted' to the next edge in their     *
-	 * bounds, and they in turn may be intersected[%] by other HEs.                 *
-	 *                                                                              *
-	 * eg: 3 horizontals at a scanline:    /   |                     /           /  *
-	 *              |                     /    |     (HE3)o ========%========== o   *
-	 *              o ======= o(HE2)     /     |         /         /                *
-	 *          o ============#=========*======*========#=========o (HE1)           *
-	 *         /              |        /       |       /                            *
-	 *******************************************************************************/ {
+     * Notes: Horizontal edges (HEs) at scanline intersections (i.e. at the top or  *
+     * bottom of a scanbeam) are processed as if layered.The order in which HEs     *
+     * are processed doesn't matter. HEs intersect with the bottom vertices of      *
+     * other HEs[#] and with non-horizontal edges [*]. Once these intersections     *
+     * are completed, intermediate HEs are 'promoted' to the next edge in their     *
+     * bounds, and they in turn may be intersected[%] by other HEs.                 *
+     *                                                                              *
+     * eg: 3 horizontals at a scanline:    /   |                     /           /  *
+     *              |                     /    |     (HE3)o ========%========== o   *
+     *              o ======= o(HE2)     /     |         /         /                *
+     *          o ============#=========*======*========#=========o (HE1)           *
+     *         /              |        /       |       /                            *
+     *******************************************************************************/ {
         var pt: Point64
         val horzIsOpen = isOpen(horz)
         val Y = horz!!.bot!!.y
@@ -1455,7 +1489,10 @@ abstract class ClipperBase protected constructor() {
                             if (isLeftToRight && topX(ae, pt.y) > pt.x || !isLeftToRight && topX(ae, pt.y) < pt.x) {
                                 break
                             }
-                        } else if (isLeftToRight && topX(ae, pt.y) >= pt.x || !isLeftToRight && topX(
+                        } else if (isLeftToRight &&
+                            topX(ae, pt.y) >= pt.x ||
+                            !isLeftToRight &&
+                            topX(
                                 ae,
                                 pt.y
                             ) <= pt.x
@@ -1623,13 +1660,14 @@ abstract class ClipperBase protected constructor() {
     private fun checkJoinLeft(e: Active?, pt: Point64, checkCurrX: Boolean = false) {
         val prev: Active? = e!!.prevInAEL
 
-        if (prev == null || isOpen(e) || isOpen(prev) || !isHotEdge(e) || !isHotEdge(prev)){
+        if (prev == null || isOpen(e) || isOpen(prev) || !isHotEdge(e) || !isHotEdge(prev)) {
             return
         }
 
-        if ((pt.y < e.top!!.y + 2 || pt.y < prev.top!!.y + 2) &&  // avoid trivial joins
-            ((e.bot!!.y > pt.y) || (prev.bot!!.y > pt.y)))
-        {
+        if ((pt.y < e.top!!.y + 2 || pt.y < prev.top!!.y + 2) &&
+            // avoid trivial joins
+            ((e.bot!!.y > pt.y) || (prev.bot!!.y > pt.y))
+        ) {
             return // (#490)
         }
 
@@ -1660,12 +1698,14 @@ abstract class ClipperBase protected constructor() {
     private fun checkJoinRight(e: Active?, pt: Point64, checkCurrX: Boolean = false) {
         val next: Active? = e!!.nextInAEL
 
-        if (isOpen(e) || !isHotEdge(e) || isJoined(e) || next == null || isOpen(next) || !isHotEdge(next)){
+        if (isOpen(e) || !isHotEdge(e) || isJoined(e) || next == null || isOpen(next) || !isHotEdge(next)) {
             return
         }
 
-        if ((pt.y < e.top!!.y + 2 || pt.y < next.top!!.y + 2) &&  // avoid trivial joins
-            ((e.bot!!.y > pt.y) || (next.bot!!.y > pt.y))){
+        if ((pt.y < e.top!!.y + 2 || pt.y < next.top!!.y + 2) &&
+            // avoid trivial joins
+            ((e.bot!!.y > pt.y) || (next.bot!!.y > pt.y))
+        ) {
             return // (#490)
         }
 
@@ -1775,7 +1815,7 @@ abstract class ClipperBase protected constructor() {
                     } else if (path1InsidePath2(or1.pts!!, or2.pts!!)) {
                         setOwner(or1, or2)
                     } else {
-                        if(or1.splits == null){
+                        if (or1.splits == null) {
                             or1.splits = mutableListOf()
                         }
                         or1.splits!!.add(or2.idx) // (#498)
@@ -1812,7 +1852,10 @@ abstract class ClipperBase protected constructor() {
             // NB if preserveCollinear == true, then only remove 180 deg. spikes
             if (crossProduct(op2!!.prev!!.pt, op2.pt, op2.next.pt) == 0.0 &&
                 (
-                    op2.pt.opEquals(op2.prev!!.pt) || op2.pt.opEquals(op2.next.pt) || !preserveCollinear || dotProduct(
+                    op2.pt.opEquals(op2.prev!!.pt) ||
+                        op2.pt.opEquals(op2.next.pt) ||
+                        !preserveCollinear ||
+                        dotProduct(
                             op2.prev!!.pt,
                             op2.pt,
                             op2.next.pt
@@ -1962,17 +2005,17 @@ abstract class ClipperBase protected constructor() {
         return true
     }
 
-    private fun checkSplitOwner(outrec: OutRec): Boolean
-    {
-        for (i in outrec.owner!!.splits!!)
-        {
+    private fun checkSplitOwner(outrec: OutRec): Boolean {
+        for (i in outrec.owner!!.splits!!) {
             val split: OutRec? = getRealOutRec(outrecList[i])
-            if (split != null && split != outrec &&
-                split != outrec.owner && checkBounds(split) &&
+            if (split != null &&
+                split != outrec &&
+                split != outrec.owner &&
+                checkBounds(split) &&
                 split.bounds.contains(outrec.bounds) &&
-                path1InsidePath2(outrec.pts!!, split.pts!!))
-            {
-                outrec.owner = split //found in split
+                path1InsidePath2(outrec.pts!!, split.pts!!)
+            ) {
+                outrec.owner = split // found in split
                 return true
             }
         }
@@ -1987,22 +2030,24 @@ abstract class ClipperBase protected constructor() {
         }
 
         while (outrec.owner != null) {
-            if (outrec.owner!!.splits != null && checkSplitOwner(outrec)){
+            if (outrec.owner!!.splits != null && checkSplitOwner(outrec)) {
                 break
             }
-            if (outrec.owner!!.pts != null && checkBounds(outrec.owner) &&
-                    path1InsidePath2(outrec.pts!!, outrec.owner!!.pts!!)){
+            if (outrec.owner!!.pts != null &&
+                checkBounds(outrec.owner) &&
+                path1InsidePath2(outrec.pts!!, outrec.owner!!.pts!!)
+            ) {
                 break
             }
             outrec.owner = outrec.owner!!.owner
         }
 
         if (outrec.owner != null) {
-            if (outrec.owner!!.polypath == null)
+            if (outrec.owner!!.polypath == null) {
                 recursiveCheckOwners(outrec.owner, polypath)
+            }
             outrec.polypath = outrec.owner!!.polypath!!.addChild(outrec.path)
-        }
-        else {
+        } else {
             outrec.polypath = polypath.addChild(outrec.path)
         }
     }
@@ -2090,10 +2135,10 @@ abstract class ClipperBase protected constructor() {
 
         private fun getDx(pt1: Point64, pt2: Point64): Double {
             /*-
-		 *  Dx:                             0(90deg)                                    *
-		 *                                  |                                           *
-		 *               +inf (180deg) <--- o --. -inf (0deg)                           *
-		 *******************************************************************************/
+             *  Dx:                             0(90deg)                                    *
+             *                                  |                                           *
+             *               +inf (180deg) <--- o --. -inf (0deg)                           *
+             *******************************************************************************/
             val dy = (pt2.y - pt1.y).toDouble()
             if (dy != 0.0) {
                 return (pt2.x - pt1.x) / dy
@@ -2185,11 +2230,15 @@ abstract class ClipperBase protected constructor() {
         private fun getCurrYMaximaVertex_Open(ae: Active): Vertex? {
             var result: Vertex? = ae.vertexTop
             if (ae.windDx > 0) {
-                while (result!!.next!!.pt.y == result.pt.y && result.flags and (VertexFlags.OpenEnd or VertexFlags.LocalMax) == VertexFlags.None) {
+                while (result!!.next!!.pt.y == result.pt.y &&
+                    result.flags and (VertexFlags.OpenEnd or VertexFlags.LocalMax) == VertexFlags.None
+                ) {
                     result = result.next
                 }
             } else {
-                while (result!!.prev!!.pt.y == result.pt.y && result.flags and (VertexFlags.OpenEnd or VertexFlags.LocalMax) == VertexFlags.None) {
+                while (result!!.prev!!.pt.y == result.pt.y &&
+                    result.flags and (VertexFlags.OpenEnd or VertexFlags.LocalMax) == VertexFlags.None
+                ) {
                     result = result.prev
                 }
             }
@@ -2277,7 +2326,10 @@ abstract class ClipperBase protected constructor() {
         }
 
         private fun areaTriangle(pt1: Point64, pt2: Point64, pt3: Point64): Double {
-            return ((pt3.y + pt1.y) * (pt3.x - pt1.x) + (pt1.y + pt2.y) * (pt1.x - pt2.x) + (pt2.y + pt3.y) * (pt2.x - pt3.x)).toDouble()
+            return (
+                (pt3.y + pt1.y) * (pt3.x - pt1.x) + (pt1.y + pt2.y) * (pt1.x - pt2.x) +
+                    (pt2.y + pt3.y) * (pt2.x - pt3.x)
+                ).toDouble()
         }
 
         private fun getRealOutRec(outRec: OutRec?): OutRec? {
@@ -2627,7 +2679,10 @@ abstract class ClipperBase protected constructor() {
                 // and this must happen an even number of times
                 if (op2.pt.y == pt.y) // touching the horizontal
                     {
-                        if (op2.pt.x == pt.x || op2.pt.y == op2.prev!!.pt.y && pt.x < op2.prev!!.pt.x != pt.x < op2.pt.x) {
+                        if (op2.pt.x == pt.x ||
+                            op2.pt.y == op2.prev!!.pt.y &&
+                            pt.x < op2.prev!!.pt.x != pt.x < op2.pt.x
+                        ) {
                             return PointInPolygonResult.IsOn
                         }
                         op2 = op2.next
@@ -2698,10 +2753,12 @@ abstract class ClipperBase protected constructor() {
             return (
                 op.next.next === op.prev &&
                     (
-                        ptsReallyClose(op.prev!!.pt, op.next.pt) || ptsReallyClose(
-                            op.pt,
-                            op.next.pt
-                        ) || ptsReallyClose(op.pt, op.prev!!.pt)
+                        ptsReallyClose(op.prev!!.pt, op.next.pt) ||
+                            ptsReallyClose(
+                                op.pt,
+                                op.next.pt
+                            ) ||
+                            ptsReallyClose(op.pt, op.prev!!.pt)
                         )
                 )
         }

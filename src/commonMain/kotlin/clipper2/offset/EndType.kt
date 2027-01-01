@@ -20,5 +20,9 @@ import clipper2.core.JsClassExport
  */
 @JsClassExport
 enum class EndType {
-    Polygon, Joined, Butt, Square, Round
+    Polygon,
+    Joined,
+    Butt,
+    Square,
+    Round
 }

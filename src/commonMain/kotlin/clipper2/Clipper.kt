@@ -70,12 +70,7 @@ object Clipper {
         return booleanOp(ClipType.Xor, subject, clip, fillRule, precision)
     }
 
-    fun booleanOp(
-        clipType: ClipType,
-        subject: Paths64?,
-        clip: Paths64?,
-        fillRule: FillRule
-    ): Paths64 {
+    fun booleanOp(clipType: ClipType, subject: Paths64?, clip: Paths64?, fillRule: FillRule): Paths64 {
         val solution = Paths64()
         if (subject == null) {
             return solution
@@ -89,13 +84,7 @@ object Clipper {
         return solution
     }
 
-    fun booleanOp(
-        clipType: ClipType,
-        subject: Paths64?,
-        clip: Paths64?,
-        polytree: PolyTree64,
-        fillRule: FillRule
-    ) {
+    fun booleanOp(clipType: ClipType, subject: Paths64?, clip: Paths64?, polytree: PolyTree64, fillRule: FillRule) {
         if (subject == null) {
             return
         }
@@ -107,13 +96,7 @@ object Clipper {
         c.execute(clipType, fillRule, polytree)
     }
 
-    fun booleanOp(
-        clipType: ClipType,
-        subject: PathsD,
-        clip: PathsD?,
-        fillRule: FillRule,
-        precision: Int = 2
-    ): PathsD {
+    fun booleanOp(clipType: ClipType, subject: PathsD, clip: PathsD?, fillRule: FillRule, precision: Int = 2): PathsD {
         val solution = PathsD()
         val c = ClipperD(precision)
         c.addSubjects(subject)
@@ -124,13 +107,7 @@ object Clipper {
         return solution
     }
 
-    fun booleanOp(
-        clipType: ClipType,
-        subject: PathsD?,
-        clip: PathsD?,
-        polytree: PolyTreeD,
-        fillRule: FillRule
-    ) {
+    fun booleanOp(clipType: ClipType, subject: PathsD?, clip: PathsD?, polytree: PolyTreeD, fillRule: FillRule) {
         booleanOp(clipType, subject, clip, polytree, fillRule, 2)
     }
 
@@ -153,12 +130,7 @@ object Clipper {
         c.execute(clipType, fillRule, polytree)
     }
 
-    fun inflatePaths(
-        paths: Paths64,
-        delta: Double,
-        joinType: JoinType,
-        endType: EndType
-    ): Paths64 {
+    fun inflatePaths(paths: Paths64, delta: Double, joinType: JoinType, endType: EndType): Paths64 {
         return inflatePaths(paths, delta, joinType, endType, 2.0)
     }
 
@@ -211,13 +183,7 @@ object Clipper {
      * long 'spikes'.
      * @return
      */
-    fun inflatePaths(
-        paths: Paths64,
-        delta: Double,
-        joinType: JoinType,
-        endType: EndType,
-        miterLimit: Double
-    ): Paths64 {
+    fun inflatePaths(paths: Paths64, delta: Double, joinType: JoinType, endType: EndType, miterLimit: Double): Paths64 {
         val co = ClipperOffset(miterLimit)
         co.addPaths(paths, joinType, endType)
         val solution = Paths64()
@@ -225,22 +191,11 @@ object Clipper {
         return solution
     }
 
-    fun inflatePaths(
-        paths: PathsD,
-        delta: Double,
-        joinType: JoinType,
-        endType: EndType
-    ): PathsD {
+    fun inflatePaths(paths: PathsD, delta: Double, joinType: JoinType, endType: EndType): PathsD {
         return inflatePaths(paths, delta, joinType, endType, 2.0, 2)
     }
 
-    fun inflatePaths(
-        paths: PathsD,
-        delta: Double,
-        joinType: JoinType,
-        endType: EndType,
-        miterLimit: Double
-    ): PathsD {
+    fun inflatePaths(paths: PathsD, delta: Double, joinType: JoinType, endType: EndType, miterLimit: Double): PathsD {
         return inflatePaths(paths, delta, joinType, endType, miterLimit, 2)
     }
 
@@ -261,11 +216,7 @@ object Clipper {
         return scalePathsD(tmp, 1 / scale)
     }
 
-    fun executeRectClip(
-        rect: Rect64,
-        paths: Paths64,
-        convexOnly: Boolean = false
-    ): Paths64 {
+    fun executeRectClip(rect: Rect64, paths: Paths64, convexOnly: Boolean = false): Paths64 {
         if (rect.isEmpty() || paths.size == 0) {
             return Paths64()
         }
@@ -273,11 +224,7 @@ object Clipper {
         return rc.execute(paths, convexOnly)
     }
 
-    fun executeRectClip(
-        rect: Rect64,
-        path: Path64,
-        convexOnly: Boolean = false
-    ): Paths64 {
+    fun executeRectClip(rect: Rect64, path: Path64, convexOnly: Boolean = false): Paths64 {
         if (rect.isEmpty() || path.size == 0) {
             return Paths64()
         }
@@ -286,11 +233,7 @@ object Clipper {
         return executeRectClip(rect, tmp, convexOnly)
     }
 
-    fun executeRectClip(
-        rect: Rect32,
-        paths: Paths32,
-        convexOnly: Boolean = false
-    ): Paths32 {
+    fun executeRectClip(rect: Rect32, paths: Paths32, convexOnly: Boolean = false): Paths32 {
         if (rect.isEmpty() || paths.size == 0) {
             return Paths32()
         }
@@ -298,11 +241,7 @@ object Clipper {
         return rc.execute(paths, convexOnly)
     }
 
-    fun executeRectClip(
-        rect: Rect32,
-        path: Path32,
-        convexOnly: Boolean = false
-    ): Paths32 {
+    fun executeRectClip(rect: Rect32, path: Path32, convexOnly: Boolean = false): Paths32 {
         if (rect.isEmpty() || path.size == 0) {
             return Paths32()
         }
@@ -311,12 +250,7 @@ object Clipper {
         return executeRectClip(rect, tmp, convexOnly)
     }
 
-    fun executeRectClip(
-        rect: RectD,
-        paths: PathsD,
-        precision: Int = 2,
-        convexOnly: Boolean = false
-    ): PathsD {
+    fun executeRectClip(rect: RectD, paths: PathsD, precision: Int = 2, convexOnly: Boolean = false): PathsD {
         InternalClipper.checkPrecision(precision)
         if (rect.isEmpty() || paths.size == 0) {
             return PathsD()
@@ -329,12 +263,7 @@ object Clipper {
         return scalePathsD(tmpPath, 1 / scale)
     }
 
-    fun executeRectClip(
-        rect: RectD,
-        path: PathD,
-        precision: Int = 2,
-        convexOnly: Boolean = false
-    ): PathsD {
+    fun executeRectClip(rect: RectD, path: PathD, precision: Int = 2, convexOnly: Boolean = false): PathsD {
         if (rect.isEmpty() || path.size == 0) {
             return PathsD()
         }
@@ -343,10 +272,7 @@ object Clipper {
         return executeRectClip(rect, tmp, precision, convexOnly)
     }
 
-    fun executeRectClipLines(
-        rect: Rect64,
-        paths: Paths64
-    ): Paths64 {
+    fun executeRectClipLines(rect: Rect64, paths: Paths64): Paths64 {
         if (rect.isEmpty() || paths.size == 0) {
             return Paths64()
         }
@@ -354,10 +280,7 @@ object Clipper {
         return rc.execute(paths)
     }
 
-    fun executeRectClipLines(
-        rect: Rect64,
-        path: Path64
-    ): Paths64 {
+    fun executeRectClipLines(rect: Rect64, path: Path64): Paths64 {
         if (rect.isEmpty() || path.size == 0) {
             return Paths64()
         }
@@ -366,11 +289,7 @@ object Clipper {
         return executeRectClipLines(rect, tmp)
     }
 
-    fun executeRectClipLines(
-        rect: RectD,
-        paths: PathsD,
-        precision: Int = 2
-    ): PathsD {
+    fun executeRectClipLines(rect: RectD, paths: PathsD, precision: Int = 2): PathsD {
         InternalClipper.checkPrecision(precision)
         if (rect.isEmpty() || paths.size == 0) {
             return PathsD()
@@ -383,11 +302,7 @@ object Clipper {
         return scalePathsD(tmpPath, 1 / scale)
     }
 
-    fun executeRectClipLines(
-        rect: RectD,
-        path: PathD,
-        precision: Int = 2
-    ): PathsD {
+    fun executeRectClipLines(rect: RectD, path: PathD, precision: Int = 2): PathsD {
         if (rect.isEmpty() || path.size == 0) {
             return PathsD()
         }
@@ -590,11 +505,7 @@ object Clipper {
         return paths.toString()
     }
 
-    fun offsetPath(
-        path: Path64,
-        dx: Long,
-        dy: Long
-    ): Path64 {
+    fun offsetPath(path: Path64, dx: Long, dy: Long): Path64 {
         val result = Path64()
         for (pt in path) {
             result.add(Point64(pt.x + dx, pt.y + dy))
@@ -602,30 +513,21 @@ object Clipper {
         return result
     }
 
-    fun scalePoint64(
-        pt: Point64,
-        scale: Double
-    ): Point64 {
+    fun scalePoint64(pt: Point64, scale: Double): Point64 {
         val result = Point64()
         result.x = (pt.x * scale).toLong()
         result.y = (pt.y * scale).toLong()
         return result
     }
 
-    fun scalePointD(
-        pt: Point64,
-        scale: Double
-    ): PointD {
+    fun scalePointD(pt: Point64, scale: Double): PointD {
         val result = PointD()
         result.x = pt.x * scale
         result.y = pt.y * scale
         return result
     }
 
-    fun scaleRect(
-        rec: RectD,
-        scale: Double
-    ): Rect64 {
+    fun scaleRect(rec: RectD, scale: Double): Rect64 {
         return Rect64(
             (rec.left * scale).toLong(),
             (rec.top * scale).toLong(),
@@ -634,10 +536,7 @@ object Clipper {
         )
     }
 
-    private fun scalePath(
-        path: Path64,
-        scale: Double
-    ): Path64 {
+    private fun scalePath(path: Path64, scale: Double): Path64 {
         if (InternalClipper.isAlmostZero(scale - 1)) {
             return path
         }
@@ -937,7 +836,6 @@ object Clipper {
         }
         return p
     }
-
 
     fun sqr(value: Double): Double {
         return value * value
@@ -1413,11 +1311,7 @@ object Clipper {
         return current
     }
 
-    fun simplifyPath(
-        path: Path64,
-        epsilon: Double,
-        isClosedPath: Boolean = false
-    ): Path64 {
+    fun simplifyPath(path: Path64, epsilon: Double, isClosedPath: Boolean = false): Path64 {
         val len = path.size
         val high = len - 1
         val epsSqr = sqr(epsilon)
@@ -1488,11 +1382,7 @@ object Clipper {
         return result
     }
 
-    fun simplifyPaths(
-        paths: Paths64,
-        epsilon: Double,
-        isClosedPath: Boolean = false
-    ): Paths64 {
+    fun simplifyPaths(paths: Paths64, epsilon: Double, isClosedPath: Boolean = false): Paths64 {
         val result = Paths64() // paths.size
         for (path in paths) {
             result.add(simplifyPath(path, epsilon, isClosedPath))
@@ -1898,7 +1788,7 @@ object Clipper {
         } else {
             println(spaces + caption + "({${pp.count}})")
             for (child in pp) {
-                showPolyPathStructure(child as PolyPath64, level + 1);
+                showPolyPathStructure(child as PolyPath64, level + 1)
             }
         }
     }
@@ -1906,7 +1796,7 @@ object Clipper {
     private fun showPolyTreeStructure(polytree: PolyTree64) {
         println("Polytree Root")
         for (child in polytree) {
-            showPolyPathStructure(child as PolyPath64, 1);
+            showPolyPathStructure(child as PolyPath64, 1)
         }
     }
 
@@ -1919,7 +1809,7 @@ object Clipper {
         } else {
             println(spaces + caption + "({${pp.count}})")
             for (child in pp) {
-                showPolyPathStructure(child as PolyPathD, level + 1);
+                showPolyPathStructure(child as PolyPathD, level + 1)
             }
         }
     }
@@ -1927,7 +1817,7 @@ object Clipper {
     public fun showPolyTreeStructure(polytree: PolyTreeD) {
         println("Polytree Root")
         for (child in polytree) {
-            showPolyPathStructure(child as PolyPathD, 1);
+            showPolyPathStructure(child as PolyPathD, 1)
         }
     }
 }

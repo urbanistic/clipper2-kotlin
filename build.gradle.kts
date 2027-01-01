@@ -8,6 +8,7 @@ import java.util.Properties
 plugins {
     id("maven-publish")
     kotlin("multiplatform") version "2.4.21"
+    id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
 }
 
 group = "de.urbanistic"

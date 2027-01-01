@@ -42,7 +42,6 @@ class TestOffset {
     }
 
     fun runOffsetTestCase(test: ClipperFileIO.TestCase) {
-
         val co = ClipperOffset()
         co.addPaths(test.subj, JoinType.Round, EndType.Polygon)
 

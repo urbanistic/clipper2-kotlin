@@ -115,11 +115,12 @@ object InternalClipper {
             }
             // ensure NOT collinear
         } else {
-            crossProduct(seg1a, seg2a, seg2b) * crossProduct(seg1b, seg2a, seg2b) < 0 && crossProduct(
-                seg2a,
-                seg1a,
-                seg1b
-            ) * crossProduct(seg2b, seg1a, seg1b) < 0
+            crossProduct(seg1a, seg2a, seg2b) * crossProduct(seg1b, seg2a, seg2b) < 0 &&
+                crossProduct(
+                    seg2a,
+                    seg1a,
+                    seg1b
+                ) * crossProduct(seg2b, seg1a, seg1b) < 0
         }
     }
 

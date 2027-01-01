@@ -2,8 +2,8 @@
 
 package clipper2.clipper32.core
 
-import clipper2.core.PathsD
 import clipper2.core.JsClassExport
+import clipper2.core.PathsD
 import kotlin.js.JsName
 
 /**

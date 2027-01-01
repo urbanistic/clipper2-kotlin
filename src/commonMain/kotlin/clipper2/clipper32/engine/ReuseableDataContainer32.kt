@@ -7,19 +7,17 @@ class ReuseableDataContainer32 {
     val minimaList: MutableList<LocalMinima32>
     val vertexList: MutableList<ClipperBase32.Vertex?>
 
-    init{
+    init {
         minimaList = mutableListOf()
         vertexList = mutableListOf()
     }
 
-    fun clear()
-    {
+    fun clear() {
         minimaList.clear()
         vertexList.clear()
     }
 
-    fun addPaths(paths: Paths32, pt: PathType, isOpen: Boolean)
-    {
+    fun addPaths(paths: Paths32, pt: PathType, isOpen: Boolean) {
         ClipperBase32.ClipperEngine32.addPathsToVertexList(paths, pt, isOpen, minimaList, vertexList)
     }
 }

@@ -13,6 +13,7 @@ import clipper2.core.InternalClipper.DEFAULT_ARC_TOLERANCE
 import clipper2.core.InternalClipper.crossProduct
 import clipper2.core.InternalClipper.dotProduct
 import clipper2.core.InternalClipper.isAlmostZero
+import clipper2.core.JsClassExport
 import clipper2.core.Path64
 import clipper2.core.PathD
 import clipper2.core.Paths64
@@ -23,7 +24,6 @@ import clipper2.engine.Clipper64
 import clipper2.engine.PolyTree64
 import tangible.OutObject
 import tangible.RefObject
-import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.math.PI
 import kotlin.math.abs
@@ -288,13 +288,13 @@ class ClipperOffset(
             {
                 val steps = ceil(stepsPerRad * abs(angle)).toInt()
                 for (i in 1 until steps) // ie 1 less than steps
-                    {
-                        offsetVec = PointD(
-                            offsetVec.x * _stepCos - _stepSin * offsetVec.y,
-                            offsetVec.x * _stepSin + offsetVec.y * _stepCos
-                        )
-                        group.outPath.add(Point64(pt.x + offsetVec.x, pt.y + offsetVec.y))
-                    }
+                {
+                    offsetVec = PointD(
+                        offsetVec.x * _stepCos - _stepSin * offsetVec.y,
+                        offsetVec.x * _stepSin + offsetVec.y * _stepCos
+                    )
+                    group.outPath.add(Point64(pt.x + offsetVec.x, pt.y + offsetVec.y))
+                }
             }
         group.outPath.add(getPerpendic(pt, normals[j]))
     }
@@ -329,23 +329,20 @@ class ClipperOffset(
             // path reversals are fully cleaned with the trailing clipper
             group.outPath.add(path[j]) // (#405)
             group.outPath.add(getPerpendic(path[j], normals[j]))
-        }
-        else if (joinType === JoinType.Miter) {
+        } else if (joinType === JoinType.Miter) {
             // miter unless the angle is so acute the miter would exceeds ML
             if (cosA > mitLimSqr - 1) {
                 doMiter(group, path, j, k.argValue!!, cosA)
             } else {
                 doSquare(group, path, j, k.argValue!!)
             }
-        }
-        else if (cosA > 0.9998) {
+        } else if (cosA > 0.9998) {
             // almost straight - less than 1 degree (#424)
             doMiter(group, path, j, k.argValue!!, cosA)
-        }
-        else if (cosA > 0.99 || joinType == JoinType.Square)
+        } else if (cosA > 0.99 || joinType == JoinType.Square) {
             // angle less than 8 degrees or a squared join
             doSquare(group, path, j, k.argValue!!)
-        else {
+        } else {
             doRound(group, path, j, k.argValue!!, atan2(sinA, cosA))
         }
 

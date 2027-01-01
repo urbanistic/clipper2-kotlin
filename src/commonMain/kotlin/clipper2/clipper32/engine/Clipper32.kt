@@ -54,12 +54,7 @@ class Clipper32 : ClipperBase32() {
 
     @JvmOverloads
     @JsName("executePolytree")
-    fun execute(
-        clipType: ClipType,
-        fillRule: FillRule,
-        polytree: PolyTree32,
-        openPaths: Paths32 = Paths32()
-    ): Boolean {
+    fun execute(clipType: ClipType, fillRule: FillRule, polytree: PolyTree32, openPaths: Paths32 = Paths32()): Boolean {
         polytree.clear()
         openPaths.clear()
         usingPolytree = true

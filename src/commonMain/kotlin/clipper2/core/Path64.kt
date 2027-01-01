@@ -2,7 +2,6 @@
 
 package clipper2.core
 
-
 /**
  * This structure contains a sequence of Point64 vertices defining a single
  * contour (see also terminology). Paths may be open and represent a series of

@@ -173,7 +173,8 @@ class ApiUsageTest {
         Clipper.inflatePaths(aD, 1.0, JoinType.Square, EndType.Joined, 2.0)
         Clipper.inflatePaths(aD, 1.0, JoinType.Round, EndType.Round, 2.0, 3)
 
-        val offset = ClipperOffset(miterLimit = 2.0, arcTolerance = 0.25, preserveCollinear = false, reverseSolution = false)
+        val offset =
+            ClipperOffset(miterLimit = 2.0, arcTolerance = 0.25, preserveCollinear = false, reverseSolution = false)
         offset.addPaths(a64, JoinType.Miter, EndType.Polygon)
         val solution = Paths64()
         offset.execute(10.0, solution)
