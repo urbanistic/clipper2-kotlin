@@ -12,7 +12,7 @@ plugins {
 }
 
 group = "de.urbanistic"
-version = "1.2.29"
+version = "3.0.0"
 
 repositories {
     mavenCentral()
@@ -114,6 +114,23 @@ tasks.named<Test>("jvmTest") {
     testLogging {
         events = setOf(TestLogEvent.FAILED, TestLogEvent.PASSED)
         exceptionFormat = TestExceptionFormat.FULL
+    }
+}
+
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        pom {
+            name.set("clipper2-kotlin")
+            description.set("Polygon clipping and offsetting: a Kotlin Multiplatform port of Clipper2")
+            url.set("https://github.com/urbanistic/clipper2-kotlin")
+            licenses {
+                license {
+                    name.set("BSL-1.0")
+                    url.set("https://www.boost.org/LICENSE_1_0.txt")
+                }
+            }
+            scm { url.set("https://github.com/urbanistic/clipper2-kotlin") }
+        }
     }
 }
 

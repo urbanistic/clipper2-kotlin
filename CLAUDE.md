@@ -1,8 +1,8 @@
 # clipper2-kotlin
 
 Pure Kotlin Multiplatform port of the polygon clipping library Clipper2, for JVM, JS, wasmJs and the native target of
-the build host. It is being moved from Clipper2 1.2.29 to 3.0. Read `docs/porting-status.md` before you start: it says
-which step is next and lists the known differences.
+the build host. It matches C++ `f7b9c8b` (3.0.0 plus 15 commits). `docs/porting-status.md` says how that was checked and
+lists the decisions. `CHANGELOG.md` is for users: add every change that they can notice.
 
 ## Rules
 
@@ -42,4 +42,4 @@ scales back. The double versions of offset, rect clip, Minkowski and `trimCollin
   `isCollinear` or `compareProducts` for decisions, and the `Double` `crossProduct` only where C++ does.
 - Kotlin common has no `TreeSet` or `PriorityQueue`. `ScanlineQueue` is the heap for scanlines.
 
-Use the skills `build-and-test` and `port-from-upstream` for the details.
+Use the skills `build-and-test`, `port-from-upstream` and `release` for the details.
