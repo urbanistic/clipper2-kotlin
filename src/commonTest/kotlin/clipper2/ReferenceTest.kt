@@ -46,10 +46,10 @@ class ReferenceTest {
 
     @Test
     fun files() {
-        val files = mutableMapOf<String, List<ClipperFileIO.TestCase>>()
+        val files = mutableMapOf<String, List<TestCase>>()
         compare("files") { case ->
             val input = files.getOrPut(case["file"]) {
-                ClipperFileIO.loadTestCases(case["file"])
+                loadTestCases(case["file"])
             }[
                 case["number"].toInt() -
                     1
@@ -57,11 +57,11 @@ class ReferenceTest {
             check("clipType") { input.clipType.toString() }
             check("fillRule") { input.fillRule.toString() }
             check("points") {
-                listOf(input.subj, input.subj_open, input.clip).sumOf { p -> p.sumOf { it.size } }.toString()
+                listOf(input.subject, input.subjectOpen, input.clip).sumOf { p -> p.sumOf { it.size } }.toString()
             }
             val clipper = Clipper64()
-            clipper.addSubjects(input.subj)
-            clipper.addOpenSubjects(input.subj_open)
+            clipper.addSubjects(input.subject)
+            clipper.addOpenSubjects(input.subjectOpen)
             clipper.addClips(input.clip)
             checkBoolean(case, clipper)
         }

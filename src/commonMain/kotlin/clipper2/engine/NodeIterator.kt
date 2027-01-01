@@ -16,6 +16,6 @@ class NodeIterator(var ppbList: List<PolyPathBase>) : MutableIterator<PolyPathBa
     }
 
     override fun remove() {
-        TODO("Not yet implemented")
+        throw UnsupportedOperationException()
     }
 }

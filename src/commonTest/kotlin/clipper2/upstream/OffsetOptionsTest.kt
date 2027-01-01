@@ -19,6 +19,7 @@ import kotlin.math.abs
 import kotlin.math.nextUp
 import kotlin.math.pow
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -252,6 +253,18 @@ class OffsetOptionsTest {
         }
         assertRangeError(offset, solution)
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun executeAfterDeltaCallbackThrows() {
+        // ours, in place of executeAfterZCallbackThrows: a failed callback must leave nothing behind
+        val offset = ClipperOffset()
+        offset.addPaths(square, JoinType.Round, EndType.Polygon)
+        assertFailsWith<IllegalStateException> {
+            offset.execute { _, _, j, _ -> if (j == 2) throw IllegalStateException() else 10.0 }
+        }
+        offset.deltaCallback = null
+        assertEquals(Clipper.inflatePaths(square, 10.0, JoinType.Round, EndType.Polygon), offset.execute(10.0))
     }
 
     @Test

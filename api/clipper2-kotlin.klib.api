@@ -131,12 +131,6 @@ abstract class clipper2.engine/PolyPathBase : kotlin.collections/Iterable<clippe
     open fun iterator(): clipper2.engine/NodeIterator // clipper2.engine/PolyPathBase.iterator|iterator(){}[0]
 }
 
-final class <#A: kotlin/Any?> tangible/RefObject : tangible/OutObject<#A> { // tangible/RefObject|null[0]
-    constructor <init>(#A?) // tangible/RefObject.<init>|<init>(1:0?){}[0]
-
-    final fun RefObject(#A?) // tangible/RefObject.RefObject|RefObject(1:0?){}[0]
-}
-
 final class clipper2.core/Path64 : kotlin.collections/MutableList<clipper2.core/Point64> { // clipper2.core/Path64|null[0]
     constructor <init>() // clipper2.core/Path64.<init>|<init>(){}[0]
 
@@ -538,14 +532,6 @@ final class clipper2.rectClip/RectClipLines : clipper2.rectClip/RectClip { // cl
     constructor <init>(clipper2.core/Rect64?) // clipper2.rectClip/RectClipLines.<init>|<init>(clipper2.core.Rect64?){}[0]
 
     final fun execute(clipper2.core/Paths64, kotlin/Boolean): clipper2.core/Paths64 // clipper2.rectClip/RectClipLines.execute|execute(clipper2.core.Paths64;kotlin.Boolean){}[0]
-}
-
-open class <#A: kotlin/Any?> tangible/OutObject { // tangible/OutObject|null[0]
-    constructor <init>(#A?) // tangible/OutObject.<init>|<init>(1:0?){}[0]
-
-    final var argValue // tangible/OutObject.argValue|{}argValue[0]
-        final fun <get-argValue>(): #A? // tangible/OutObject.argValue.<get-argValue>|<get-argValue>(){}[0]
-        final fun <set-argValue>(#A?) // tangible/OutObject.argValue.<set-argValue>|<set-argValue>(1:0?){}[0]
 }
 
 open class clipper2.engine/PolyPath64 : clipper2.engine/PolyPathBase { // clipper2.engine/PolyPath64|null[0]

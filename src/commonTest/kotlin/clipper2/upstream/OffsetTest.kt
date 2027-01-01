@@ -13,7 +13,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.round
 import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -358,16 +357,16 @@ class OffsetTest {
         val subjects1 = Paths64()
         subjects1.add(subject1)
         val solution1 = Clipper.inflatePaths(subjects1, delta, JoinType.Miter, EndType.Polygon)
-        val area1 = round(abs(Clipper.area(solution1)))
-        assertEquals(122L, area1)
+        val area1 = abs(Clipper.area(solution1))
+        assertEquals(122, area1)
 
         val subjects2 = Paths64()
         subjects2.add(subject1)
         // adding this single-point path must not change how the triangle is offset
         subjects2.add(Path64.of(Point64(0, 20)))
         val solution2 = Clipper.inflatePaths(subjects2, delta, JoinType.Miter, EndType.Polygon)
-        val area2 = round(abs(Clipper.area(solution2)))
-        assertEquals(122L + 16, area2) // the point becomes a separate 4x4 square
+        val area2 = abs(Clipper.area(solution2))
+        assertEquals(122 + 16, area2) // the point becomes a separate 4x4 square
     }
 
     @Test

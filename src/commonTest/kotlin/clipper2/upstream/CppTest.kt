@@ -1,7 +1,6 @@
 package clipper2.upstream
 
 import Clipper
-import clipper2.ClipperFileIO
 import clipper2.core.ClipType
 import clipper2.core.FillRule
 import clipper2.core.Path64
@@ -12,6 +11,7 @@ import clipper2.engine.Clipper64
 import clipper2.engine.PointInPolygonResult
 import clipper2.engine.PolyPath64
 import clipper2.engine.PolyTree64
+import clipper2.loadTestCases
 import clipper2.offset.ClipperOffset
 import clipper2.offset.EndType
 import clipper2.offset.JoinType
@@ -51,33 +51,25 @@ class CppTest {
     private fun containsPoint(tree: PolyPath64, pt: Point64): Boolean {
         fun count(node: PolyPath64): Int = node.children.sumOf {
             val child = it as PolyPath64
-            val inside = Clipper.pointInPolygon(pt, child.polygon!!) != PointInPolygonResult.IsOutside
-            count(child) + (
-                if (!inside) {
-                    0
-                } else if (child.isHole) {
-                    -1
-                } else {
-                    1
-                }
-                )
+            val own = when {
+                Clipper.pointInPolygon(pt, child.polygon!!) == PointInPolygonResult.IsOutside -> 0
+                child.isHole -> -1
+                else -> 1
+            }
+            own + count(child)
         }
         val count = count(tree)
         assertTrue(count >= 0, "$pt is in more holes than outers")
         return count != 0
     }
 
+    /** At most one vertex of a child may be outside. C++ also lets vertices inside make up for those outside. */
     private fun containsItsChildren(node: PolyPath64): Boolean = node.children.all { child ->
-        val polygon = (child as PolyPath64).polygon!!
-        // a vertex on the edge says nothing, as in Path2ContainsPath1
         val parent = node.polygon
-        (
-            parent == null ||
-                polygon.count {
-                    Clipper.pointInPolygon(it, parent) == PointInPolygonResult.IsOutside
-                } <= 1
-            ) &&
-            containsItsChildren(child)
+        val outside = (child as PolyPath64).polygon!!.count {
+            parent != null && Clipper.pointInPolygon(it, parent) == PointInPolygonResult.IsOutside
+        }
+        outside <= 1 && containsItsChildren(child)
     }
 
     /** The points of each path in order, and the paths in order, whatever the start and direction of a ring. */
@@ -86,18 +78,18 @@ class CppTest {
 
     @Test
     fun multipleLines() {
-        val tests = ClipperFileIO.loadTestCases("Lines.txt")
+        val tests = loadTestCases("Lines.txt")
         assertTrue(tests.size >= 16)
         for (test in tests) {
-            val message = "in test ${test.testNum}"
+            val message = "in test ${test.number}"
             val clipper = Clipper64()
-            clipper.addSubjects(test.subj)
-            clipper.addOpenSubjects(test.subj_open)
+            clipper.addSubjects(test.subject)
+            clipper.addOpenSubjects(test.subjectOpen)
             clipper.addClips(test.clip)
             val solution = Paths64()
             val solutionOpen = Paths64()
-            assertTrue(clipper.execute(test.clipType!!, test.fillRule!!, solution, solutionOpen), message)
-            if (test.testNum == 1) {
+            assertTrue(clipper.execute(test.clipType, test.fillRule, solution, solutionOpen), message)
+            if (test.number == 1) {
                 assertEquals(1, solution.size)
                 assertEquals(6, solution[0].size)
                 assertTrue(Clipper.isPositive(solution[0]))
@@ -140,7 +132,7 @@ class CppTest {
                 add(path)
             }
         }
-        for (i in 0 until 300) {
+        for (i in 0 until 750) {
             val complexity = max(1, i / 10)
             val subject = randomPaths(1, complexity)
             val subjectOpen = randomPaths(0, complexity)
@@ -214,9 +206,9 @@ class CppTest {
 
     @Test
     fun offsets() {
-        for (test in ClipperFileIO.loadTestCases("Offsets.txt")) {
+        for (test in loadTestCases("Offsets.txt")) {
             val offset = ClipperOffset()
-            offset.addPaths(test.subj, JoinType.Round, EndType.Polygon)
+            offset.addPaths(test.subject, JoinType.Round, EndType.Polygon)
             val outputs = Paths64()
             offset.execute(1.0, outputs)
             // there should be exactly one exterior path
@@ -649,22 +641,27 @@ class CppTest {
 
     @Test
     fun polytreeHoles1() {
-        val test = ClipperFileIO.loadTestCases("PolytreeHoleOwner.txt")[0]
-        assertTrue(containsItsChildren(polytree(test.clipType!!, test.fillRule!!, test.subj, test.clip)))
+        val test = loadTestCases("PolytreeHoleOwner.txt")[0]
+        assertTrue(containsItsChildren(polytree(test.clipType, test.fillRule, test.subject, test.clip)))
     }
 
     @Test
     fun polytreeHoles2() {
-        val test = ClipperFileIO.loadTestCases("PolytreeHoleOwner2.txt")[0]
+        val test = loadTestCases("PolytreeHoleOwner2.txt")[0]
         val outside = listOf(Point64(21887, 10420), Point64(21726, 10825), Point64(21662, 10845), Point64(21617, 10890))
         val inside = listOf(Point64(21887, 10430), Point64(21843, 10520), Point64(21810, 10686), Point64(21900, 10461))
-        fun around(pt: Point64) = test.subj.count { Clipper.pointInPolygon(pt, it) != PointInPolygonResult.IsOutside }
+        fun around(
+            pt: Point64
+        ) = test.subject.count { Clipper.pointInPolygon(pt, it) != PointInPolygonResult.IsOutside }
         for (pt in outside) assertEquals(0, around(pt))
         for (pt in inside) assertEquals(1, around(pt))
 
-        val tree = polytree(test.clipType!!, test.fillRule!!, test.subj, test.clip)
+        val tree = polytree(test.clipType, FillRule.Negative, test.subject, test.clip)
+        val subjectArea = -Clipper.area(test.subject) // negated because of the fill rule
         val area = Clipper.area(Clipper.polyTreeToPaths64(tree))
-        assertTrue(area > 330000)
+        // smaller than the subject, but not by much
+        assertTrue(area < subjectArea)
+        assertTrue(area > subjectArea * 0.92)
         assertEquals(area, tree.area(), 0.0001)
         assertTrue(containsItsChildren(tree))
         for (pt in outside) assertFalse(containsPoint(tree, pt), "$pt")
@@ -701,7 +698,7 @@ class CppTest {
             ),
             makePath(250, 425, 250, 375, 300, 375, 300, 425)
         )
-        val tree = polytree(ClipType.Union, FillRule.NonZero, subject + subject)
+        val tree = polytree(ClipType.Union, FillRule.NonZero, subject)
         assertTrue(tree.count == 1 && tree[0].count == 3, tree.toString())
     }
 

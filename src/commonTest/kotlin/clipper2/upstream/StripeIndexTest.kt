@@ -23,7 +23,6 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -57,13 +56,39 @@ class StripeIndexTest {
         for (pt in points) assertEquals(expected, index.pointInPolygon(pt), "at $pt")
     }
 
+    /** The random numbers of upstream's test. */
+    private class Lcg(private var state: ULong) {
+        fun next(low: Long, high: Long): Long {
+            state = state * 6364136223846793005u + 1442695040888963407u
+            return low + ((state shr 33) % (high - low + 1).toULong()).toLong()
+        }
+    }
+
     @Test
-    fun squarePoints() {
+    fun insidePoint() {
+        assertResult(StripeIndex.ofPath(square(100)), IsInside, Point64(50, 50))
+    }
+
+    @Test
+    fun outsidePoint() {
         val index = StripeIndex.ofPath(square(100))
-        assertResult(index, IsInside, Point64(50, 50))
         assertResult(index, IsOutside, Point64(150, 50), Point64(-10, 50), Point64(50, 200), Point64(50, -5))
-        assertResult(index, IsOn, Point64(50, 0), Point64(100, 50), Point64(0, 0), Point64(100, 100))
-        // on an edge's infinite line but off the edge
+    }
+
+    @Test
+    fun onEdge() {
+        assertResult(StripeIndex.ofPath(square(100)), IsOn, Point64(50, 0), Point64(100, 50))
+    }
+
+    @Test
+    fun onVertex() {
+        assertResult(StripeIndex.ofPath(square(100)), IsOn, Point64(0, 0), Point64(100, 100))
+    }
+
+    @Test
+    fun collinearExtensionIsNotOn() {
+        // on an edge's infinite line but off the edge, even when they share that edge's stripe
+        val index = StripeIndex.ofPath(square(100))
         assertResult(index, IsOutside, Point64(200, 0), Point64(-50, 0), Point64(100, 200))
     }
 
@@ -82,11 +107,12 @@ class StripeIndexTest {
 
     @Test
     fun multiStripeMatchesBruteForce() {
-        val random = Random(1)
-        assertMatchesBruteForce(
-            circle(10000, 256),
-            List(5000) { Point64(random.nextLong(-10200, 10201), random.nextLong(-10200, 10201)) }
-        )
+        val random = Lcg(0x9E3779B97F4A7C15u)
+        val path = circle(10000, 256)
+        assertTrue(path.size > 64) // enough edges for several stripes
+        val points = List(20000) { Point64(random.next(-10200, 10200), random.next(-10200, 10200)) }
+        assertTrue(points.count { !isOnAnySegment(path, it) } > 1000)
+        assertMatchesBruteForce(path, points)
     }
 
     @Test
@@ -95,14 +121,20 @@ class StripeIndexTest {
         assertTrue(empty.isEmpty())
         assertResult(empty, IsOutside, Point64(0, 0))
         assertResult(StripeIndex.ofPath(Path64.of(Point64(0, 0), Point64(10, 0))), IsOutside, Point64(5, 0))
-
-        val flat = StripeIndex.ofPath(Path64.of(Point64(0, 10), Point64(50, 10), Point64(100, 10)))
-        assertTrue(flat.isEmpty())
-        assertResult(flat, IsOutside, Point64(50, 10), Point64(0, 10), Point64(50, 0), Point64(50, 20))
     }
 
     @Test
-    fun ringMatchesPath() {
+    fun allHorizontalRingHasNoInterior() {
+        // a ring without height is declined, so points on it are outside, as for pointInOpPolygon
+        val index = StripeIndex.ofPath(Path64.of(Point64(0, 10), Point64(50, 10), Point64(100, 10)))
+        assertTrue(index.isEmpty())
+        assertResult(
+            index, IsOutside, Point64(50, 10), Point64(0, 10), Point64(50, 0), Point64(50, 20), Point64(200, 10)
+        )
+    }
+
+    @Test
+    fun buildFromRingMatchesBuildFromPath() {
         val path = circle(5000, 97)
         val outrec = OutRec(0)
         val ring = OutPt(path[0], outrec)
@@ -116,15 +148,15 @@ class StripeIndexTest {
         val fromPath = StripeIndex.ofPath(path)
         val fromRing = StripeIndex.ofRing(ring)
         assertEquals(fromPath.edgeCount, fromRing.edgeCount)
-        val random = Random(2)
+        val random = Lcg(0xD1B54A32D192ED03u)
         repeat(5000) {
-            val pt = Point64(random.nextLong(-5200, 5201), random.nextLong(-5200, 5201))
+            val pt = Point64(random.next(-5200, 5200), random.next(-5200, 5200))
             assertEquals(fromPath.pointInPolygon(pt), fromRing.pointInPolygon(pt), "at $pt")
         }
     }
 
     @Test
-    fun combDeclinesIndexing() {
+    fun adversarialCombRingDeclinesIndexing() {
         // every edge spans the whole height, so each one lands in every stripe
         val comb = Path64().apply { for (i in 0 until 200) add(Point64(i.toLong(), if (i % 2 == 1) 100000L else 0L)) }
         assertTrue(StripeIndex.ofPath(comb).isEmpty())
@@ -147,7 +179,7 @@ class StripeIndexTest {
     }
 
     @Test
-    fun nestedTreeIsTheSameWithIndex() {
+    fun nestedPolyTreeIdenticalWithAndWithoutIndex() {
         val tree =
             assertSameTree(Paths64.of(circle(10000, 220), circle(7500, 200), circle(5000, 180), circle(2500, 160)))
         assertEquals(1, tree[0][0][0].count)
@@ -155,7 +187,7 @@ class StripeIndexTest {
 
     /** In place of upstream's clipper_subtract.txt and clipper_inflate.txt, which are 10 MB. */
     @Test
-    fun treeWithManyHolesIsTheSameWithIndex() {
+    fun treeWithManyHolesIdenticalWithAndWithoutIndex() {
         val subject = Paths64.of(circle(30000, 300))
         for (x in -19..19) {
             for (y in -19..19) {

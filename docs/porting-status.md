@@ -9,8 +9,7 @@ From Clipper2 1.2.29 (C#, 2023) to 3.0. Target: PolyClipping/Clipper2 `f7b9c8b`,
 3. [x] Reference results from C++, upstream and Java tests in `commonTest`
 4. [x] Core and engine, ported from C++ `f7b9c8b`, with the engine fixes that the Java port lacks
 5. [x] Offset, RectClip, Minkowski and helper functions, ported from C++ `f7b9c8b`
-6. [ ] Upstream fixes that the Java port lacks. None is known to be left, as steps 4 and 5 ported from C++ directly. Go
-   through the upstream commits once more to confirm it
+6. [x] Upstream fixes that the Java port lacks: gone through once more, nothing was missing. C++ tests compared one by one
 7. [ ] Speed, documentation, CI, release
 
 ## What the tests show
@@ -27,16 +26,36 @@ Checked once, but too big for the repository:
   last digit differently from glibc, and the point lay exactly between two integers. We can't avoid that.
   For the same reason, round joins with a radius near 2^60 differ between platforms by a few thousand units, which is
   5e-15 of the coordinates.
+- Step 6: 10,560 boolean operations as paths and as trees (with open paths, all options, up to 50 points per path, nearly
+  flat polygons, coordinates at the limit), 2400 `ClipperD` cases and 3300 cases of the helper functions equal C++, apart
+  from one point in each of 2 ellipses. That fits the `sin` above, but was not traced again.
 
-Never ported: the C export, Z callback, high precision and 32-bit tests (`TestIntersectInt32SpanBeyondIntMax`).
+## The tests of C++
 
-`TestPolygons`, `TestLines`, `TestPolytrees` and `TestOffset` are the tests of 1.2.29. `upstream` covers them, so they can
-go once the maintainer agrees. Two tests of `TestOffset` contradicted 3.0 and are gone already: `test4` (now
-`OffsetTest.offsets4`) and `testOffsetOrientation` (now `OffsetOrientationTest.offsettingOrientation1`).
+All 137 tests in `CPP/Tests` were compared with ours, one by one. 124 are in `upstream`, with the same name in camel case and
+without "Test", the same input and checks at least as strict. The other 13:
+
+| C++ | Here |
+|---|---|
+| `TestExportHeaders.cpp` (6 tests) | none, there is no C interface |
+| `TestOffsetsSquareJoinKeepsZ`, `TestZCallbackAtCrossingJoin` | none, points have no z |
+| `TestExecuteAfterZCallbackThrows` | `executeAfterDeltaCallbackThrows`, for the callback that we do have |
+| `TestHiPrecisionIntersectNearSegmentEnd` | none, `CLIPPER2_HI_PRECISION` is a build option of C++ |
+| `TestIntersectInt32SpanBeyondIntMax` | none, there is no 32-bit engine |
+| `SubtractTreeIdenticalWithAndWithoutIndex`, `InflateUnionTreeIdenticalWithAndWithoutIndex` | `treeWithManyHolesIdenticalWithAndWithoutIndex`, with generated input. The C++ tests read files of 10 MB, and are skipped without them |
+
+Of the 124, these differ on purpose:
+
+- `randomPaths` has other random numbers, as those of C++ depend on its compiler.
+- `offsetsEllipseStepsOutOfRange` leaves out the 32-bit points and the floating-point flags, `roundToInt64` the rounding
+  modes, and `compareProducts` the low word of the product. None of them exists here.
+
+Tests in `upstream` that C++ doesn't have come from the Java port or are our own, such as `perpendicDistKeepsPrecision`.
 
 ## Upstream fixes missing in Clipper2-java `1d92e84`
 
-Found by comparing function names, so check the other commits after 3.0.0 as well.
+Found by comparing function names. Our code comes from C++ directly, so it has the other commits after 3.0.0 as well. Of
+`f1a1070`, only the scaling applies here.
 
 - [x] `cf4a160` Skip false crossings at rounded minimum ties (`StaysApart`)
 - [x] `b039890` Keep sweep x values within their edges (`TopXWithinEdge`, `ExtrapolateX`)
@@ -51,6 +70,7 @@ Already done:
 - `PolyTreeD` has the scale of the input. It was too large by 10^(2 * precision) in each coordinate.
 - `PolyPathD[index]` throws `IllegalStateException` for a bad index, as `PolyPath64` does.
 - `Clipper.ellipse` with a `Point64` starts at the height of the centre. It used the x of the centre as y.
+- The package `tangible` (`RefObject`, `OutObject`) is gone. It was left over from the Java conversion.
 - The `MutableList` extensions `addIfMissingAndSort`, `pollLast` and `swap` in `clipper2.engine` are no longer public.
 
 With the engine of 3.0 (step 4):
@@ -104,7 +124,8 @@ With offset, rect clip and helpers of 3.0 (step 5):
   documented.
 - `InternalClipper.segsIntersect` has no `inclusive` variant any more. Nothing used it, and the one of C++ returns true for
   some disjoint segments.
-- The library no longer uses `tangible.RefObject` and `OutObject`. They are still public, and `TestPolytrees` uses them.
+- Helpers of C++ that we don't have: `Length`, `NearCollinear`, `CheckPolytreeFullyContainsChildren`, and printing a tree as
+  an outline. They were never part of this port's API.
 - The dump in `api/` names the native target of the build host (Windows), so a check on Linux needs a decision. Step 7.
 
 ## Migrating from Clipper32

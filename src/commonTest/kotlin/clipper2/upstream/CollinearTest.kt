@@ -51,7 +51,7 @@ class CollinearTest {
     }
 
     @Test
-    fun isCollinear1() {
+    fun isCollinear() {
         val i = 9007199254740993L // not representable by a Double
         assertTrue(isCollinear(Point64(0, 0), Point64(i, i * 10), Point64(i * 10, i * 100)))
         assertFalse(isCollinear(Point64(0, 0), Point64(i, i * 10), Point64(i * 10, i * 100 + 1)))
