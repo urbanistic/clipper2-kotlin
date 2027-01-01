@@ -17,20 +17,26 @@ which step is next and lists the known differences.
 ## Layout (`src/commonMain/kotlin`)
 
 - `clipper2/Clipper.kt`: `object Clipper`, the simple functions. It is in the **root package**: `import Clipper`.
-- `clipper2/core`: points, paths, rectangles, enums and `InternalClipper` (the exact math).
-- `clipper2/engine`: the sweep line. `ClipperBase` holds the algorithm, `Clipper64` and `ClipperD` are the entry points,
-  `PolyTree*` the nested results.
+- `clipper2/core`: points, paths, rectangles, enums and `InternalClipper` (the exact math, internal).
+- `clipper2/engine`: the sweep line. `Clipper64` and `ClipperD` are the entry points, `PolyTree*` the nested results.
+  - `ClipperBase`: the algorithm, in the order of `clipper.engine.cpp`. `SweepTypes`: its data classes.
+  - `VertexLists`: input paths to local minima. `OutPtRings`: output rings. `TwistLoop`: tiny loops left by rounding.
+  - `TreeNesting`: which ring is inside which. `StripeIndex`: fast point in polygon for big rings.
 - `clipper2/offset`, `clipper2/rectClip`, `clipper2/Minkowski.kt`: the other operations.
 - `src/commonTest/kotlin/clipper2/upstream`: the tests of upstream. `ReferenceTest` compares with results from C++.
 - `tangible`: by-reference helpers left over from the Java conversion. Don't use them in new code.
 
-`ClipperD` scales doubles by 10^precision, runs the 64-bit engine and scales back.
+`ClipperD` scales doubles by the next power of two above 10^precision (exact, as in C++), runs the 64-bit engine and
+scales back.
 
 ## Pitfalls
 
+- The engine shares `Point64` objects between its structures and copies them on input and output. Never change one inside.
+- Trees and rings can be thousands of levels deep. Use loops, not recursion, or JS and native overflow the stack.
 - Paths and points are **mutable and shared**. Copy a constant such as `Clipper.InvalidRect64` before changing it.
 - Use `JsClassExport`, not `@JsExport`, on classes: Kotlin/Wasm rejects the latter.
-- `Long` products overflow for coordinate differences above about 3e9. Multiply as `Double`, or use exact 128-bit math.
+- `Long` products overflow for coordinate differences above about 3e9. Use `crossProductSign`,
+  `isCollinear` or `compareProducts` for decisions, and the `Double` `crossProduct` only where C++ does.
 - Kotlin common has no `TreeSet` or `PriorityQueue`. `ScanlineQueue` is the heap for scanlines.
 
 Use the skills `build-and-test` and `port-from-upstream` for the details.

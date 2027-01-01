@@ -3,7 +3,6 @@
 package clipper2.core
 
 import kotlin.js.JsName
-import kotlin.math.roundToLong
 
 /**
  * The Point64 structure is used to represent a single vertex (or coordinate) in
@@ -27,16 +26,18 @@ class Point64(var x: Long, var y: Long) {
     constructor(pt: Point64) : this(pt.x, pt.y)
 
     @JsName("ofDouble")
-    constructor(x: Double, y: Double) : this((x).roundToLong(), (y).roundToLong())
+    constructor(x: Double, y: Double) : this(InternalClipper.roundHalfAway(x), InternalClipper.roundHalfAway(y))
 
     @JsName("ofPointD")
-    constructor(pt: PointD) : this((pt.x).roundToLong(), (pt.y).roundToLong())
+    constructor(pt: PointD) : this(InternalClipper.roundHalfAway(pt.x), InternalClipper.roundHalfAway(pt.y))
 
     @JsName("ofPoint64Scaled")
-    constructor(pt: Point64, scale: Double) : this((pt.x * scale).roundToLong(), (pt.y * scale).roundToLong())
+    constructor(pt: Point64, scale: Double) :
+        this(InternalClipper.roundHalfAway(pt.x * scale), InternalClipper.roundHalfAway(pt.y * scale))
 
     @JsName("ofPointDScaled")
-    constructor(pt: PointD, scale: Double) : this((pt.x * scale).roundToLong(), (pt.y * scale).roundToLong())
+    constructor(pt: PointD, scale: Double) :
+        this(InternalClipper.roundHalfAway(pt.x * scale), InternalClipper.roundHalfAway(pt.y * scale))
 
     fun opEquals(o: Point64): Boolean {
         return x == o.x && y == o.y

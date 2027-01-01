@@ -438,7 +438,7 @@ class CppTest {
     }
 
     @Test
-    fun horzSpikes() = failsUntilStep(4) {
+    fun horzSpikes() {
         // #720
         val paths = pathsOf(
             makePath(1600, 0, 1600, 100, 2050, 100, 2050, 300, 450, 300, 450, 0),
@@ -448,7 +448,7 @@ class CppTest {
     }
 
     @Test
-    fun unionKeepsHoleBesideFarCrossing() = failsUntilStep(6) {
+    fun unionKeepsHoleBesideFarCrossing() {
         // PolyClipping/Clipper2#24
         // the far triangles crossed where the default build rounded x to MAX_COORD + 1, and that vertex stopped the
         // notch of unionKeepsHoleBetweenTouchingContours being proven a hole
@@ -487,7 +487,7 @@ class CppTest {
         Clipper.polyTreeToPaths64(polytree(ClipType.Union, FillRule.NonZero, subject))
 
     @Test
-    fun sweepKeepsEdgeXWithinEdge() = failsUntilStep(6) {
+    fun sweepKeepsEdgeXWithinEdge() {
         // x interpolated along an edge this long rounded past the edge's end, there MAX_COORD + 1. The triangles of
         // each separate pair are a unit apart, yet that x put their parallel edges out of order and joined them
         val m = maxCoord
@@ -552,7 +552,7 @@ class CppTest {
     }
 
     @Test
-    fun selfClipKeepsConvergingEdges() = failsUntilStep(6) {
+    fun selfClipKeepsConvergingEdges() {
         // PolyClipping/Clipper2#22
         // the edges from 1,4 and 1,2 meet at 0,0 and lie half a unit apart at y = 2, where rounding gave them one x
         val subject = pathsOf(makePath(0, 0, 1, 4, 1, 2))
@@ -567,7 +567,7 @@ class CppTest {
     }
 
     @Test
-    fun selfClipKeepsSpike() = failsUntilStep(6) {
+    fun selfClipKeepsSpike() {
         // PolyClipping/Clipper2#28
         // at y = 5 the edge from 6,8 to 9,1 lies 2/7 right of the minimum at 7,5 and rounds onto it, and its top is in
         // line with the minimum's right bound, so the two edges seem to run together
@@ -575,7 +575,7 @@ class CppTest {
     }
 
     @Test
-    fun selfClipSkipsTiedCrossings() = failsUntilStep(6) {
+    fun selfClipSkipsTiedCrossings() {
         // PolyClipping/Clipper2#28
         // at y = 8 the edge from 0,10 to 3,0 lies 0.4 left of the minimum at 1,8, and at y = 15 the edges from 17,22
         // and 14,28 lie 0.45 and 0.2 left of the minimum at 22,15, yet all of them round onto their minimum
@@ -584,7 +584,7 @@ class CppTest {
     }
 
     @Test
-    fun nearlyParallelBoundsKeepOrientation() = failsUntilStep(6) {
+    fun nearlyParallelBoundsKeepOrientation() {
         // the slopes of the two edges leaving 536870913,536870915 differ by about 2^-57, so their dx values are equal
         val subject = pathsOf(makePath(0, 0, 268435457, 268435458, 536870913, 536870915))
         val solution = Clipper.union(subject, FillRule.NonZero)
@@ -627,7 +627,7 @@ class CppTest {
     }
 
     @Test
-    fun differenceKeepsHoleBelowSharedTop() = failsUntilStep(6) {
+    fun differenceKeepsHoleBelowSharedTop() {
         // the clip's edges into -9924,-5706 came within rounding of each other at a crossing three rows below that top
         // and were joined there, so the ring ran straight between their last points 4630,7834 and 1945,4019 and lost
         // the hole
@@ -692,7 +692,7 @@ class CppTest {
     }
 
     @Test
-    fun polytreeHoles4() = failsUntilStep(4) {
+    fun polytreeHoles4() {
         val subject = pathsOf(
             makePath(
                 50, 500, 50, 300, 100, 300, 100, 350, 150, 350, 150, 250, 200, 250, 200, 450, 350, 450,
@@ -707,7 +707,7 @@ class CppTest {
     }
 
     @Test
-    fun polytreeHoles5() = failsUntilStep(4) {
+    fun polytreeHoles5() {
         val subject = pathsOf(
             makePath(0, 30, 400, 30, 400, 100, 0, 100)
         )
@@ -721,7 +721,7 @@ class CppTest {
     }
 
     @Test
-    fun polytreeHoles6() = failsUntilStep(4) {
+    fun polytreeHoles6() {
         val subject = pathsOf(
             makePath(150, 50, 200, 50, 200, 100, 150, 100),
             makePath(125, 100, 150, 100, 150, 150, 125, 150),
@@ -767,7 +767,6 @@ class CppTest {
         assertEquals(makePath(0, 0, 10, 0, 10, 10, 0, 10), Clipper.ramerDouglasPeuckerPath(path, Double.NaN))
     }
 
-    @Ignore
     @Test
     fun deepPolyTree() {
         val tree = PolyTree64()
@@ -786,7 +785,6 @@ class CppTest {
         assertEquals(path, Clipper.ramerDouglasPeuckerPath(path, 1.0))
     }
 
-    @Ignore
     @Test
     fun deepSplitChain() {
         // An outline with a row of holes, fractured into one polygon by bridges from hole to hole. Each bridge's
@@ -811,7 +809,6 @@ class CppTest {
         assertEquals(1, tree[0][0].count)
     }
 
-    @Ignore
     @Test
     fun deepNesting() {
         // each pair of rectangles adds two rings around the last ones

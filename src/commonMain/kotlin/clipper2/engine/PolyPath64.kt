@@ -27,20 +27,8 @@ open class PolyPath64 @JvmOverloads constructor(parent: PolyPathBase? = null) : 
         return children[index] as PolyPath64
     }
 
-    fun area(): Double {
-        var result: Double = if (polygon == null) {
-            0.0
-        } else {
-            Clipper.area(polygon!!)
-        }
-
-        for (polyPathBase in children) {
-            val child = polyPathBase as PolyPath64
-            result += child.area()
-        }
-
-        return result
-    }
+    /** The area of this polygon and all polygons inside it. Holes count negative. */
+    fun area(): Double = sumAreas { node -> (node as PolyPath64).polygon?.let { Clipper.area(it) } ?: 0.0 }
 
     private fun setPolygon(value: Path64) {
         polygon = value

@@ -154,24 +154,6 @@ public final class clipper2/core/FillRule : java/lang/Enum {
 	public static fun values ()[Lclipper2/core/FillRule;
 }
 
-public final class clipper2/core/InternalClipper {
-	public static final field DEFAULT_ARC_TOLERANCE D
-	public static final field INSTANCE Lclipper2/core/InternalClipper;
-	public final fun checkCastInt64 (D)J
-	public final fun checkPrecision (I)V
-	public final fun crossProduct (Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;)D
-	public final fun crossProduct (Lclipper2/core/PointD;Lclipper2/core/PointD;)D
-	public final fun dotProduct (Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;)D
-	public final fun dotProduct (Lclipper2/core/PointD;Lclipper2/core/PointD;)D
-	public final fun getClosestPtOnSegment (Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;)Lclipper2/core/Point64;
-	public final fun getIntersectPoint (Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/PointD;)Z
-	public final fun getIntersectPt (Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;)Z
-	public final fun isAlmostZero (D)Z
-	public final fun pointInPolygon (Lclipper2/core/Point64;Lclipper2/core/Path64;)Lclipper2/engine/PointInPolygonResult;
-	public final fun segsIntersect (Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Z)Z
-	public static synthetic fun segsIntersect$default (Lclipper2/core/InternalClipper;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;Lclipper2/core/Point64;ZILjava/lang/Object;)Z
-}
-
 public final class clipper2/core/Path64 : java/util/List, kotlin/jvm/internal/markers/KMutableList {
 	public static final field Companion Lclipper2/core/Path64$Companion;
 	public fun <init> ()V
@@ -492,8 +474,6 @@ public final class clipper2/engine/Clipper64 : clipper2/engine/ClipperBase {
 }
 
 public abstract class clipper2/engine/ClipperBase {
-	public static final field Companion Lclipper2/engine/ClipperBase$Companion;
-	protected fun <init> ()V
 	public final fun addClip (Lclipper2/core/Path64;)V
 	public final fun addClips (Lclipper2/core/Paths64;)V
 	public final fun addOpenSubject (Lclipper2/core/Path64;)V
@@ -505,142 +485,13 @@ public abstract class clipper2/engine/ClipperBase {
 	public final fun addReuseableData (Lclipper2/engine/ReuseableDataContainer64;)V
 	public final fun addSubject (Lclipper2/core/Path64;)V
 	public fun addSubjects (Lclipper2/core/Paths64;)V
-	protected final fun buildPaths (Lclipper2/core/Paths64;Lclipper2/core/Paths64;)Z
-	protected final fun buildTree (Lclipper2/engine/PolyPathBase;Lclipper2/core/Paths64;)V
 	public final fun clear ()V
-	protected final fun clearSolutionOnly ()V
-	protected final fun executeInternal (Lclipper2/core/ClipType;Lclipper2/core/FillRule;)V
 	public final fun getBounds ()Lclipper2/core/Rect64;
 	public final fun getPreserveCollinear ()Z
 	public final fun getReverseSolution ()Z
 	public final fun getSucceeded ()Z
-	public final fun getUsingPolytree ()Z
-	protected final fun reset ()V
 	public final fun setPreserveCollinear (Z)V
 	public final fun setReverseSolution (Z)V
-	public final fun setSucceeded (Z)V
-	public final fun setUsingPolytree (Z)V
-}
-
-public final class clipper2/engine/ClipperBase$Active {
-	public fun <init> ()V
-	public final fun getBot ()Lclipper2/core/Point64;
-	public final fun getCurX ()J
-	public final fun getDx ()D
-	public final fun getJoinWith ()Lclipper2/engine/ClipperBase$JoinWith;
-	public final fun getJump ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getLocalMin ()Lclipper2/engine/LocalMinima;
-	public final fun getNextInAEL ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getNextInSEL ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getOutrec ()Lclipper2/engine/ClipperBase$OutRec;
-	public final fun getPrevInAEL ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getPrevInSEL ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getTop ()Lclipper2/core/Point64;
-	public final fun getVertexTop ()Lclipper2/engine/ClipperBase$Vertex;
-	public final fun getWindCount ()I
-	public final fun getWindCount2 ()I
-	public final fun getWindDx ()I
-	public final fun isLeftBound ()Z
-	public final fun setBot (Lclipper2/core/Point64;)V
-	public final fun setCurX (J)V
-	public final fun setDx (D)V
-	public final fun setJoinWith (Lclipper2/engine/ClipperBase$JoinWith;)V
-	public final fun setJump (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setLeftBound (Z)V
-	public final fun setLocalMin (Lclipper2/engine/LocalMinima;)V
-	public final fun setNextInAEL (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setNextInSEL (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setOutrec (Lclipper2/engine/ClipperBase$OutRec;)V
-	public final fun setPrevInAEL (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setPrevInSEL (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setTop (Lclipper2/core/Point64;)V
-	public final fun setVertexTop (Lclipper2/engine/ClipperBase$Vertex;)V
-	public final fun setWindCount (I)V
-	public final fun setWindCount2 (I)V
-	public final fun setWindDx (I)V
-}
-
-public final class clipper2/engine/ClipperBase$ClipperEngine {
-	public static final field Companion Lclipper2/engine/ClipperBase$ClipperEngine$Companion;
-	public fun <init> ()V
-}
-
-public final class clipper2/engine/ClipperBase$ClipperEngine$Companion {
-	public final fun addPathsToVertexList (Lclipper2/core/Paths64;Lclipper2/core/PathType;ZLjava/util/List;Ljava/util/List;)V
-}
-
-public final class clipper2/engine/ClipperBase$Companion {
-	public final fun buildPath (Lclipper2/engine/ClipperBase$OutPt;ZZLclipper2/core/Path64;)Z
-	public final fun getBounds (Lclipper2/core/Path64;)Lclipper2/core/Rect64;
-}
-
-public final class clipper2/engine/ClipperBase$HorzSegment {
-	public fun <init> (Lclipper2/engine/ClipperBase$OutPt;)V
-	public final fun getLeftOp ()Lclipper2/engine/ClipperBase$OutPt;
-	public final fun getLeftToRight ()Z
-	public final fun getRightOp ()Lclipper2/engine/ClipperBase$OutPt;
-	public final fun setLeftOp (Lclipper2/engine/ClipperBase$OutPt;)V
-	public final fun setLeftToRight (Z)V
-	public final fun setRightOp (Lclipper2/engine/ClipperBase$OutPt;)V
-}
-
-public final class clipper2/engine/ClipperBase$JoinWith : java/lang/Enum {
-	public static final field Left Lclipper2/engine/ClipperBase$JoinWith;
-	public static final field None Lclipper2/engine/ClipperBase$JoinWith;
-	public static final field Right Lclipper2/engine/ClipperBase$JoinWith;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lclipper2/engine/ClipperBase$JoinWith;
-	public static fun values ()[Lclipper2/engine/ClipperBase$JoinWith;
-}
-
-public final class clipper2/engine/ClipperBase$OutPt {
-	public fun <init> (Lclipper2/core/Point64;Lclipper2/engine/ClipperBase$OutRec;)V
-	public final fun getHorz ()Lclipper2/engine/ClipperBase$HorzSegment;
-	public final fun getNext ()Lclipper2/engine/ClipperBase$OutPt;
-	public final fun getOutrec ()Lclipper2/engine/ClipperBase$OutRec;
-	public final fun getPrev ()Lclipper2/engine/ClipperBase$OutPt;
-	public final fun getPt ()Lclipper2/core/Point64;
-	public final fun setHorz (Lclipper2/engine/ClipperBase$HorzSegment;)V
-	public final fun setNext (Lclipper2/engine/ClipperBase$OutPt;)V
-	public final fun setOutrec (Lclipper2/engine/ClipperBase$OutRec;)V
-	public final fun setPrev (Lclipper2/engine/ClipperBase$OutPt;)V
-	public final fun setPt (Lclipper2/core/Point64;)V
-}
-
-public final class clipper2/engine/ClipperBase$OutRec {
-	public fun <init> ()V
-	public final fun getBackEdge ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getBounds ()Lclipper2/core/Rect64;
-	public final fun getFrontEdge ()Lclipper2/engine/ClipperBase$Active;
-	public final fun getIdx ()I
-	public final fun getOwner ()Lclipper2/engine/ClipperBase$OutRec;
-	public final fun getPath ()Lclipper2/core/Path64;
-	public final fun getPolypath ()Lclipper2/engine/PolyPathBase;
-	public final fun getPts ()Lclipper2/engine/ClipperBase$OutPt;
-	public final fun getSplits ()Ljava/util/List;
-	public final fun isOpen ()Z
-	public final fun setBackEdge (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setBounds (Lclipper2/core/Rect64;)V
-	public final fun setFrontEdge (Lclipper2/engine/ClipperBase$Active;)V
-	public final fun setIdx (I)V
-	public final fun setOpen (Z)V
-	public final fun setOwner (Lclipper2/engine/ClipperBase$OutRec;)V
-	public final fun setPath (Lclipper2/core/Path64;)V
-	public final fun setPolypath (Lclipper2/engine/PolyPathBase;)V
-	public final fun setPts (Lclipper2/engine/ClipperBase$OutPt;)V
-	public final fun setSplits (Ljava/util/List;)V
-}
-
-public final class clipper2/engine/ClipperBase$Vertex {
-	public fun <init> (Lclipper2/core/Point64;ILclipper2/engine/ClipperBase$Vertex;)V
-	public final fun getFlags ()I
-	public final fun getNext ()Lclipper2/engine/ClipperBase$Vertex;
-	public final fun getPrev ()Lclipper2/engine/ClipperBase$Vertex;
-	public final fun getPt ()Lclipper2/core/Point64;
-	public final fun setFlags (I)V
-	public final fun setNext (Lclipper2/engine/ClipperBase$Vertex;)V
-	public final fun setPrev (Lclipper2/engine/ClipperBase$Vertex;)V
-	public final fun setPt (Lclipper2/core/Point64;)V
 }
 
 public final class clipper2/engine/ClipperD : clipper2/engine/ClipperBase {
@@ -665,22 +516,6 @@ public final class clipper2/engine/ClipperD : clipper2/engine/ClipperBase {
 	public final fun execute (Lclipper2/core/ClipType;Lclipper2/core/FillRule;Lclipper2/engine/PolyTreeD;Lclipper2/core/PathsD;)Z
 	public static synthetic fun execute$default (Lclipper2/engine/ClipperD;Lclipper2/core/ClipType;Lclipper2/core/FillRule;Lclipper2/core/PathsD;Lclipper2/core/PathsD;ILjava/lang/Object;)Z
 	public static synthetic fun execute$default (Lclipper2/engine/ClipperD;Lclipper2/core/ClipType;Lclipper2/core/FillRule;Lclipper2/engine/PolyTreeD;Lclipper2/core/PathsD;ILjava/lang/Object;)Z
-}
-
-public final class clipper2/engine/LocalMinima {
-	public fun <init> ()V
-	public fun <init> (Lclipper2/engine/ClipperBase$Vertex;Lclipper2/core/PathType;)V
-	public fun <init> (Lclipper2/engine/ClipperBase$Vertex;Lclipper2/core/PathType;Z)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getPolytype ()Lclipper2/core/PathType;
-	public final fun getVertex ()Lclipper2/engine/ClipperBase$Vertex;
-	public fun hashCode ()I
-	public final fun isOpen ()Z
-	public final fun opEquals (Lclipper2/engine/LocalMinima;)Z
-	public final fun opNotEquals (Lclipper2/engine/LocalMinima;)Z
-	public final fun setOpen (Z)V
-	public final fun setPolytype (Lclipper2/core/PathType;)V
-	public final fun setVertex (Lclipper2/engine/ClipperBase$Vertex;)V
 }
 
 public final class clipper2/engine/NodeIterator : java/util/Iterator, kotlin/jvm/internal/markers/KMutableIterator {
@@ -754,8 +589,6 @@ public final class clipper2/engine/ReuseableDataContainer64 {
 	public fun <init> ()V
 	public final fun addPaths (Lclipper2/core/Paths64;Lclipper2/core/PathType;Z)V
 	public final fun clear ()V
-	public final fun getMinimaList ()Ljava/util/List;
-	public final fun getVertexList ()Ljava/util/List;
 }
 
 public final class clipper2/offset/ClipperOffset {

@@ -4,13 +4,16 @@ package clipper2.engine
  * The y coordinates the sweep still has to visit, highest first and each one only once.
  *
  * A binary max-heap of plain longs. The Java port uses a `TreeSet` and C++ a `std::priority_queue`;
- * Kotlin common has neither. Duplicates are stored and then dropped by [popMax], as in C++.
+ * Kotlin common has neither. Duplicates are stored and then dropped by [popMax], as in C++. The local minima aren't in it.
  */
 internal class ScanlineQueue {
     private var heap = LongArray(INITIAL_CAPACITY)
     private var size = 0
 
     fun isEmpty(): Boolean = size == 0
+
+    /** The highest y. The queue must not be empty. */
+    val max: Long get() = heap[0]
 
     fun clear() {
         size = 0
