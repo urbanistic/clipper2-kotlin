@@ -792,7 +792,7 @@ object Clipper {
     }
 
     fun getBounds(path: Path64): Rect64 {
-        val result = InvalidRect64
+        val result = InvalidRect64.clone()
         for (pt in path) {
             if (pt.x < result.left) {
                 result.left = pt.x
@@ -811,7 +811,7 @@ object Clipper {
     }
 
     fun getBounds(paths: Paths64): Rect64 {
-        val result = InvalidRect64
+        val result = InvalidRect64.clone()
         for (path in paths) {
             for (pt in path) {
                 if (pt.x < result.left) {
@@ -832,7 +832,7 @@ object Clipper {
     }
 
     fun getBounds(path: Path32): Rect32 {
-        val result = InvalidRect32
+        val result = InvalidRect32.clone()
         for (pt in path) {
             if (pt.x < result.left) {
                 result.left = pt.x
@@ -851,7 +851,7 @@ object Clipper {
     }
 
     fun getBounds(paths: Paths32): Rect32 {
-        val result = InvalidRect32
+        val result = InvalidRect32.clone()
         for (path in paths) {
             for (pt in path) {
                 if (pt.x < result.left) {
@@ -872,7 +872,7 @@ object Clipper {
     }
 
     fun getBounds(path: PathD): RectD {
-        val result = InvalidRectD
+        val result = InvalidRectD.clone()
         for (pt in path) {
             if (pt.x < result.left) {
                 result.left = pt.x
@@ -891,7 +891,7 @@ object Clipper {
     }
 
     fun getBounds(paths: PathsD): RectD {
-        val result = InvalidRectD
+        val result = InvalidRectD.clone()
         for (path in paths) {
             for (pt in path) {
                 if (pt.x < result.left) {

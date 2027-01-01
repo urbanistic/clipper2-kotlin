@@ -2050,7 +2050,7 @@ abstract class ClipperBase protected constructor() {
     }
 
     fun getBounds(): Rect64 {
-        val bounds = Clipper.InvalidRect64
+        val bounds = Clipper.InvalidRect64.clone()
         for (t in vertexList) {
             var v = t
             do {
@@ -2770,7 +2770,7 @@ abstract class ClipperBase protected constructor() {
             if (path.isEmpty()) {
                 return Rect64()
             }
-            val result = Clipper.InvalidRect64
+            val result = Clipper.InvalidRect64.clone()
             for (pt in path) {
                 if (pt.x < result.left) {
                     result.left = pt.x

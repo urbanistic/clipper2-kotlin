@@ -16,14 +16,14 @@ open class PolyPathD internal constructor(parent: PolyPathBase? = null) : PolyPa
     override fun addChild(p: Path64): PolyPathBase? {
         val newChild = PolyPathD(this)
         newChild.scale = scale
-        newChild.setPolygon(scalePathD(p, scale))
+        newChild.setPolygon(scalePathD(p, 1 / scale))
         children.add(newChild)
         return newChild
     }
 
     operator fun get(index: Int): PolyPathD {
         if (index < 0 || index >= children.size) {
-            IllegalStateException()
+            throw IllegalStateException()
         }
         return children[index] as PolyPathD
     }
