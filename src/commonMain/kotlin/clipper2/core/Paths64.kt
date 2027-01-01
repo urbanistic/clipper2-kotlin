@@ -2,7 +2,6 @@
 
 package clipper2.core
 
-import kotlin.js.JsExport
 import kotlin.js.JsName
 
 /**
@@ -10,7 +9,7 @@ import kotlin.js.JsName
  * represent a simple polygon, multiple paths are usually required to define
  * complex polygons that contain one or more holes.
  */
-@JsExport
+@JsClassExport
 class Paths64 : MutableList<Path64> by mutableListOf() {
 
     override fun toString(): String {

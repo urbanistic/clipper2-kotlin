@@ -1,6 +1,6 @@
 package clipper2.offset
 
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
 /**
  * The EndType enumerator is only needed when offsetting (inflating/shrinking).
@@ -18,7 +18,7 @@ import kotlin.js.JsExport
  * With both EndType.Polygon and EndType.Join, path closure will occur
  * regardless of whether or not the first and last vertices in the path match.
  */
-@JsExport
+@JsClassExport
 enum class EndType {
     Polygon, Joined, Butt, Square, Round
 }

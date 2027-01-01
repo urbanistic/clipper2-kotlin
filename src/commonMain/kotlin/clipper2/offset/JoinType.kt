@@ -2,7 +2,7 @@
 
 package clipper2.offset
 
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
 /**
  * The JoinType enumerator is only needed when offsetting (inflating/shrinking).
@@ -13,7 +13,7 @@ import kotlin.js.JsExport
  * joinType parameter may be any one of these types - Square, Round or Miter.
  *
  */
-@JsExport
+@JsClassExport
 enum class JoinType {
     /**
      * Squaring is applied uniformally at all joins where the internal join angle is

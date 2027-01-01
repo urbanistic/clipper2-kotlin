@@ -11,7 +11,7 @@ import clipper2.core.PathD
 import clipper2.core.PathType
 import clipper2.core.Paths64
 import clipper2.core.PathsD
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.jvm.JvmOverloads
 import kotlin.math.pow
@@ -21,7 +21,7 @@ import kotlin.math.pow
  * Clipper64 except that coordinates passed to ClipperD objects are of type
  * `double` instead of type `long`.
  */
-@JsExport
+@JsClassExport
 class ClipperD constructor(roundingDecimalPrecision: Int = 2) : ClipperBase() {
     private val scale: Double
     private val invScale: Double

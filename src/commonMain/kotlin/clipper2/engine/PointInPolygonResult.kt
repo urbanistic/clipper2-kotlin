@@ -1,8 +1,8 @@
 package clipper2.engine
 
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
-@JsExport
+@JsClassExport
 enum class PointInPolygonResult {
     IsOn, IsInside, IsOutside
 }

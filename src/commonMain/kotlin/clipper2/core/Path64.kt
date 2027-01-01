@@ -2,7 +2,6 @@
 
 package clipper2.core
 
-import kotlin.js.JsExport
 
 /**
  * This structure contains a sequence of Point64 vertices defining a single
@@ -14,7 +13,7 @@ import kotlin.js.JsExport
  * clockwise, or arranged counter-clockwise).
  */
 
-@JsExport
+@JsClassExport
 class Path64 : MutableList<Point64> by mutableListOf() {
 
     override fun toString(): String {

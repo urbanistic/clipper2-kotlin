@@ -1,5 +1,5 @@
 // Klib ABI Dump
-// Targets: [js, mingwX64.native]
+// Targets: [js, mingwX64.native, wasmJs]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true

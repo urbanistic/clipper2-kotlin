@@ -2,7 +2,6 @@
 
 package clipper2.core
 
-import kotlin.js.JsExport
 
 /**
  * This structure contains a sequence of PointD vertices defining a single
@@ -13,7 +12,7 @@ import kotlin.js.JsExport
  * this usually depends on their orientation (whether arranged roughly
  * clockwise, or arranged counter-clockwise).
  */
-@JsExport
+@JsClassExport
 class PathD : MutableList<PointD> by mutableListOf() {
 
     override fun toString(): String {

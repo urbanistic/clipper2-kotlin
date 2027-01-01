@@ -3,7 +3,7 @@
 package clipper2.clipper32.core
 
 import clipper2.core.PathD
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
 /**
  * This structure contains a sequence of Point32 vertices defining a single
@@ -15,7 +15,7 @@ import kotlin.js.JsExport
  * clockwise, or arranged counter-clockwise).
  */
 
-@JsExport
+@JsClassExport
 class Path32 : MutableList<Point32> by mutableListOf() {
 
     override fun toString(): String {

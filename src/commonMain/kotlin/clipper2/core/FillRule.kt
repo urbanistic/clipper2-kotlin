@@ -1,6 +1,5 @@
 package clipper2.core
 
-import kotlin.js.JsExport
 
 /**
  * Complex polygons are defined by one or more closed paths that set both outer
@@ -25,7 +24,7 @@ import kotlin.js.JsExport
  *
  * https://en.wikipedia.org/wiki/Nonzero-rule
  */
-@JsExport
+@JsClassExport
 enum class FillRule {
     /** Only odd numbered sub-regions are filled  */
     EvenOdd,

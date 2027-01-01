@@ -2,7 +2,6 @@
 
 package clipper2.core
 
-import kotlin.js.JsExport
 import kotlin.js.JsName
 import kotlin.math.roundToLong
 
@@ -18,7 +17,7 @@ import kotlin.math.roundToLong
  * point coordinates (see PointD), these will be converted into integers
  * internally (using user specified scaling).
  */
-@JsExport
+@JsClassExport
 class Point64(var x: Long, var y: Long) {
 
     @JsName("zero")

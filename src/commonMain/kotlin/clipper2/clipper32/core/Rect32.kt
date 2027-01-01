@@ -2,12 +2,12 @@
 
 package clipper2.clipper32.core
 
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.math.max
 import kotlin.math.min
 
-@JsExport
+@JsClassExport
 class Rect32(var left: Int, var top: Int, var right: Int, var bottom: Int) {
 
     init {

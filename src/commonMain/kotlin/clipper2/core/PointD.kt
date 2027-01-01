@@ -2,14 +2,13 @@
 
 package clipper2.core
 
-import kotlin.js.JsExport
 import kotlin.js.JsName
 
 /**
  * The PointD structure is used to represent a single floating point coordinate.
  * A series of these coordinates forms a PathD structure.
  */
-@JsExport
+@JsClassExport
 class PointD(var x: Double = 0.0, var y: Double = 0.0) {
 
     @JsName("zero")

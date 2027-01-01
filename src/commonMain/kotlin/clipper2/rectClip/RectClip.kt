@@ -12,7 +12,7 @@ import clipper2.core.Rect64
 import clipper2.engine.PointInPolygonResult
 import tangible.OutObject
 import tangible.RefObject
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 import kotlin.jvm.JvmStatic
 import kotlin.math.abs
 
@@ -27,7 +27,7 @@ import kotlin.math.abs
  *
  * @since 1.0.6
  */
-@JsExport
+@JsClassExport
 open class RectClip(rect: Rect64) {
     protected class OutPt2(var pt: Point64) {
         var next: OutPt2? = null
