@@ -92,5 +92,9 @@ made and compared with C++.
 
 ## License
 
-[Boost Software License 1.0](LICENSE), as Clipper2. Clipper2 is copyright Angus Johnson 2010-2026. The port started from
-[Clipper2-java](https://github.com/micycle1/Clipper2-java).
+[Boost Software License 1.0](LICENSE), as Clipper2.
+
+- Clipper2: copyright Angus Johnson 2010-2026
+- Kotlin port: copyright Michael Mühlhaus 2023-2027
+
+The port started from [Clipper2-java](https://github.com/micycle1/Clipper2-java).
