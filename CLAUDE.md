@@ -11,7 +11,7 @@ which step is next and lists the known differences.
 - **Tests first.** Port or write the test, see it fail for the expected reason, then change the code.
 - **The API stays source compatible.** `ApiUsageTest` must keep compiling unchanged, and `api/` records the public API.
   Engine internals (`Active`, `OutPt`, `OutRec`, `Vertex`, ...) may become `internal`.
-- **One engine.** Only the 64-bit engine is developed. `clipper32` is to become a thin deprecated wrapper around it.
+- **One engine.** There is only the 64-bit engine. `Clipper32` was removed on purpose, don't bring it back.
 - Publish only when the maintainer asks for it.
 
 ## Layout (`src/commonMain/kotlin`)

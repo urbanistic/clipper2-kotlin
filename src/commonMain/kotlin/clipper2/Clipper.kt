@@ -1,10 +1,6 @@
 @file:Suppress("unused")
 
 import clipper2.Minkowski
-import clipper2.clipper32.core.*
-import clipper2.clipper32.engine.PolyPath32
-import clipper2.clipper32.engine.PolyTree32
-import clipper2.clipper32.rectClip.RectClip32
 import clipper2.core.*
 import clipper2.engine.Clipper64
 import clipper2.engine.ClipperD
@@ -27,7 +23,6 @@ import kotlin.math.sqrt
 
 object Clipper {
     val InvalidRect64 = Rect64(false)
-    val InvalidRect32 = Rect32(false)
     val InvalidRectD = RectD(false)
 
     fun intersect(subject: Paths64, clip: Paths64, fillRule: FillRule): Paths64 {
@@ -233,23 +228,6 @@ object Clipper {
         return executeRectClip(rect, tmp, convexOnly)
     }
 
-    fun executeRectClip(rect: Rect32, paths: Paths32, convexOnly: Boolean = false): Paths32 {
-        if (rect.isEmpty() || paths.size == 0) {
-            return Paths32()
-        }
-        val rc = RectClip32(rect)
-        return rc.execute(paths, convexOnly)
-    }
-
-    fun executeRectClip(rect: Rect32, path: Path32, convexOnly: Boolean = false): Paths32 {
-        if (rect.isEmpty() || path.size == 0) {
-            return Paths32()
-        }
-        val tmp = Paths32()
-        tmp.add(path)
-        return executeRectClip(rect, tmp, convexOnly)
-    }
-
     fun executeRectClip(rect: RectD, paths: PathsD, precision: Int = 2, convexOnly: Boolean = false): PathsD {
         InternalClipper.checkPrecision(precision)
         if (rect.isEmpty() || paths.size == 0) {
@@ -359,53 +337,10 @@ object Clipper {
      * clockwise, then the area will be positive and conversely, if winding is
      * counter-clockwise, then the area will be negative.
      *
-     * @param path
-     * @return
-     */
-    fun area(path: Path32): Double {
-        // https://en.wikipedia.org/wiki/Shoelace_formula
-        var a = 0.0
-        val cnt = path.size
-        if (cnt < 3) {
-            return 0.0
-        }
-        var prevPt = path[cnt - 1]
-        for (pt in path) {
-            a += (prevPt.y + pt.y).toDouble() * (prevPt.x - pt.x)
-            prevPt = pt
-        }
-        return a * 0.5
-    }
-
-    /**
-     * Returns the area of the supplied polygon. It's assumed that the path is
-     * closed and does not self-intersect. Depending on the path's winding
-     * orientation, this value may be positive or negative. If the winding is
-     * clockwise, then the area will be positive and conversely, if winding is
-     * counter-clockwise, then the area will be negative.
-     *
      * @param paths
      * @return
      */
     fun area(paths: Paths64): Double {
-        var a = 0.0
-        for (path in paths) {
-            a += area(path)
-        }
-        return a
-    }
-
-    /**
-     * Returns the area of the supplied polygon. It's assumed that the path is
-     * closed and does not self-intersect. Depending on the path's winding
-     * orientation, this value may be positive or negative. If the winding is
-     * clockwise, then the area will be positive and conversely, if winding is
-     * counter-clockwise, then the area will be negative.
-     *
-     * @param paths
-     * @return
-     */
-    fun area(paths: Paths32): Double {
         var a = 0.0
         for (path in paths) {
             a += area(path)
@@ -450,24 +385,6 @@ object Clipper {
      * path segments will commonly wind in opposite directions to other segments.
      */
     fun isPositive(poly: Path64): Boolean {
-        return area(poly) >= 0
-    }
-
-    /**
-     * This function assesses the winding orientation of closed paths.
-     *
-     *
-     * Positive winding paths will be oriented in an anti-clockwise direction in
-     * Cartesian coordinates (where coordinate values increase when heading
-     * rightward and upward). Nevertheless, it's common for graphics libraries to use
-     * inverted Y-axes (where Y values decrease heading upward). In these libraries,
-     * paths with Positive winding will be oriented clockwise.
-     *
-     *
-     * Note: Self-intersecting polygons have indeterminate orientation since some
-     * path segments will commonly wind in opposite directions to other segments.
-     */
-    fun isPositive(poly: Path32): Boolean {
         return area(poly) >= 0
     }
 
@@ -654,12 +571,6 @@ object Clipper {
         return pathCopy
     }
 
-    fun reversePath(path: Path32): Path32 {
-        val pathCopy = Path32.copy(path)
-        pathCopy.reverse()
-        return pathCopy
-    }
-
     fun reversePath(path: PathD): PathD {
         val pathCopy = PathD.copy(path)
         pathCopy.reverse()
@@ -668,14 +579,6 @@ object Clipper {
 
     fun reversePaths(paths: Paths64): Paths64 {
         val result = Paths64() // paths.size
-        for (t in paths) {
-            result.add(reversePath(t))
-        }
-        return result
-    }
-
-    fun reversePaths(paths: Paths32): Paths32 {
-        val result = Paths32() // paths.size
         for (t in paths) {
             result.add(reversePath(t))
         }
@@ -728,46 +631,6 @@ object Clipper {
             }
         }
         return if (result.left == Long.MAX_VALUE) Rect64() else result
-    }
-
-    fun getBounds(path: Path32): Rect32 {
-        val result = InvalidRect32.clone()
-        for (pt in path) {
-            if (pt.x < result.left) {
-                result.left = pt.x
-            }
-            if (pt.x > result.right) {
-                result.right = pt.x
-            }
-            if (pt.y < result.top) {
-                result.top = pt.y
-            }
-            if (pt.y > result.bottom) {
-                result.bottom = pt.y
-            }
-        }
-        return if (result.left == Int.MAX_VALUE) Rect32() else result
-    }
-
-    fun getBounds(paths: Paths32): Rect32 {
-        val result = InvalidRect32.clone()
-        for (path in paths) {
-            for (pt in path) {
-                if (pt.x < result.left) {
-                    result.left = pt.x
-                }
-                if (pt.x > result.right) {
-                    result.right = pt.x
-                }
-                if (pt.y < result.top) {
-                    result.top = pt.y
-                }
-                if (pt.y > result.bottom) {
-                    result.bottom = pt.y
-                }
-            }
-        }
-        return if (result.left == Int.MAX_VALUE) Rect32() else result
     }
 
     fun getBounds(path: PathD): RectD {
@@ -853,19 +716,11 @@ object Clipper {
         return sqr(pt1.x - pt2.x) + sqr(pt1.y - pt2.y)
     }
 
-    fun distanceSqr(pt1: Point32, pt2: Point32): Int {
-        return sqr(pt1.x - pt2.x) + sqr(pt1.y - pt2.y)
-    }
-
     fun distanceSqr(pt1: PointD, pt2: PointD): Double {
         return sqr(pt1.x - pt2.x) + sqr(pt1.y - pt2.y)
     }
 
     fun distance(pt1: Point64, pt2: Point64): Double {
-        return sqrt(distanceSqr(pt1, pt2).toDouble())
-    }
-
-    fun distance(pt1: Point32, pt2: Point32): Double {
         return sqrt(distanceSqr(pt1, pt2).toDouble())
     }
 
@@ -917,26 +772,6 @@ object Clipper {
         return result
     }
 
-    fun stripDuplicates(path: Path32, isClosedPath: Boolean): Path32 {
-        val cnt = path.size
-        val result = Path32() // cnt
-        if (cnt == 0) {
-            return result
-        }
-        var lastPt = path[0]
-        result.add(lastPt)
-        for (i in 1 until cnt) {
-            if (path[i] != lastPt) {
-                lastPt = path[i]
-                result.add(lastPt)
-            }
-        }
-        if (isClosedPath && result[0] == lastPt) {
-            result.removeAt(result.size - 1)
-        }
-        return result
-    }
-
     private fun addPolyNodeToPaths(polyPath: PolyPath64, paths: Paths64) {
         if (!polyPath.polygon.isNullOrEmpty()) {
             paths.add(polyPath.polygon!!)
@@ -948,34 +783,12 @@ object Clipper {
         }
     }
 
-    private fun addPolyNodeToPaths(polyPath: PolyPath32, paths: Paths32) {
-        if (!polyPath.polygon.isNullOrEmpty()) {
-            paths.add(polyPath.polygon!!)
-        }
-
-        val iterator = polyPath.iterator()
-        while (iterator.hasNext()) {
-            addPolyNodeToPaths(iterator.next() as PolyPath32, paths)
-        }
-    }
-
     fun polyTreeToPaths64(polyTree: PolyTree64): Paths64 {
         val result = Paths64()
 
         val iterator = polyTree.iterator()
         while (iterator.hasNext()) {
             addPolyNodeToPaths(iterator.next() as PolyPath64, result)
-        }
-
-        return result
-    }
-
-    fun polyTreeToPaths32(polyTree: PolyTree32): Paths32 {
-        val result = Paths32()
-
-        val iterator = polyTree.iterator()
-        while (iterator.hasNext()) {
-            addPolyNodeToPaths(iterator.next() as PolyPath32, result)
         }
 
         return result
@@ -1025,47 +838,7 @@ object Clipper {
         }
     }
 
-    fun perpendicDistFromLineSqrd(pt: Point32, line1: Point32, line2: Point32): Double {
-        val a = pt.x.toDouble() - line1.x
-        val b = pt.y.toDouble() - line1.y
-        val c = line2.x.toDouble() - line1.x
-        val d = line2.y.toDouble() - line1.y
-        return if (c == 0.0 && d == 0.0) {
-            0.0
-        } else {
-            sqr(a * d - c * b) / (c * c + d * d)
-        }
-    }
-
     fun rdp(path: Path64, begin: Int, end: Int, epsSqrd: Double, flags: MutableList<Boolean>) {
-        var end = end
-        var idx = 0
-        var maxD = 0.0
-        while (end > begin && path[begin] == path[end]) {
-            flags[end--] = false
-        }
-        for (i in begin + 1 until end) {
-            // PerpendicDistFromLineSqrd - avoids expensive Sqrt()
-            val d = perpendicDistFromLineSqrd(path[i], path[begin], path[end])
-            if (d <= maxD) {
-                continue
-            }
-            maxD = d
-            idx = i
-        }
-        if (maxD <= epsSqrd) {
-            return
-        }
-        flags[idx] = true
-        if (idx > begin + 1) {
-            rdp(path, begin, idx, epsSqrd, flags)
-        }
-        if (idx < end - 1) {
-            rdp(path, idx, end, epsSqrd, flags)
-        }
-    }
-
-    fun rdp(path: Path32, begin: Int, end: Int, epsSqrd: Double, flags: MutableList<Boolean>) {
         var end = end
         var idx = 0
         var maxD = 0.0
@@ -1145,76 +918,12 @@ object Clipper {
      * processing (whether during file storage, or when rendering, or in subsequent
      * offsetting procedures).
      *
-     * @param path
-     * @param epsilon
-     * @return
-     */
-    fun ramerDouglasPeuckerPath(path: Path32, epsilon: Double): Path32 {
-        val len = path.size
-        if (len < 5) {
-            return path
-        }
-        val flags: MutableList<Boolean> = MutableList<Boolean>(len) { false }
-        flags[0] = true
-        flags[len - 1] = true
-        rdp(path, 0, len - 1, sqr(epsilon), flags)
-        val result = Path32() // len
-        for (i in 0 until len) {
-            if (flags[i]) {
-                result.add(path[i])
-            }
-        }
-        return result
-    }
-
-    /**
-     * The Ramer-Douglas-Peucker algorithm is very useful in removing path segments
-     * that don't contribute meaningfully to the path's shape. The algorithm's
-     * aggressiveness is determined by the epsilon parameter, with larger values
-     * removing more vertices. (Somewhat simplistically, the algorithm removes
-     * vertices that are less than epsilon distance from imaginary lines passing
-     * through their adjacent vertices.)
-     *
-     *
-     * This function can be particularly useful when offsetting paths (ie
-     * inflating/shrinking) where the offsetting process often creates tiny
-     * segments. These segments don't enhance curve quality, but they will slow path
-     * processing (whether during file storage, or when rendering, or in subsequent
-     * offsetting procedures).
-     *
      * @param paths
      * @param epsilon
      * @return
      */
     fun ramerDouglasPeucker(paths: Paths64, epsilon: Double): Paths64 {
         val result = Paths64() // paths.size
-        for (path in paths) {
-            result.add(ramerDouglasPeuckerPath(path, epsilon))
-        }
-        return result
-    }
-
-    /**
-     * The Ramer-Douglas-Peucker algorithm is very useful in removing path segments
-     * that don't contribute meaningfully to the path's shape. The algorithm's
-     * aggressiveness is determined by the epsilon parameter, with larger values
-     * removing more vertices. (Somewhat simplistically, the algorithm removes
-     * vertices that are less than epsilon distance from imaginary lines passing
-     * through their adjacent vertices.)
-     *
-     *
-     * This function can be particularly useful when offsetting paths (ie
-     * inflating/shrinking) where the offsetting process often creates tiny
-     * segments. These segments don't enhance curve quality, but they will slow path
-     * processing (whether during file storage, or when rendering, or in subsequent
-     * offsetting procedures).
-     *
-     * @param paths
-     * @param epsilon
-     * @return
-     */
-    fun ramerDouglasPeucker(paths: Paths32, epsilon: Double): Paths32 {
-        val result = Paths32() // paths.size
         for (path in paths) {
             result.add(ramerDouglasPeuckerPath(path, epsilon))
         }
@@ -1390,83 +1099,6 @@ object Clipper {
         return result
     }
 
-    fun simplifyPath(path: Path32, epsilon: Double, isOpenPath: Boolean = false): Path32 {
-        val len = path.size
-        val high = len - 1
-        val epsSqr = sqr(epsilon)
-        if (len < 4) {
-            return path
-        }
-        val flags = BooleanArray(len)
-        val dsq = DoubleArray(len)
-        var prev = high
-        var curr = 0
-        var start: Int
-        var next: Int
-        var prior2: Int
-        var next2: Int
-        if (isOpenPath) {
-            dsq[0] = Double.MAX_VALUE
-            dsq[high] = Double.MAX_VALUE
-        } else {
-            dsq[0] = perpendicDistFromLineSqrd(path[0], path[high], path[1])
-            dsq[high] = perpendicDistFromLineSqrd(path[high], path[0], path[high - 1])
-        }
-        for (i in 1 until high) {
-            dsq[i] = perpendicDistFromLineSqrd(path[i], path[i - 1], path[i + 1])
-        }
-        while (true) {
-            if (dsq[curr] > epsSqr) {
-                start = curr
-                do {
-                    curr = getNext(curr, high, /* ref */flags)
-                } while (curr != start && dsq[curr] > epsSqr)
-                if (curr == start) {
-                    break
-                }
-            }
-            prev = getPrior(curr, high, /* ref */flags)
-            next = getNext(curr, high, /* ref */flags)
-            if (next == prev) {
-                break
-            }
-            if (dsq[next] < dsq[curr]) {
-                flags[next] = true
-                next = getNext(next, high, /* ref */flags)
-                next2 = getNext(next, high, /* ref */flags)
-                dsq[curr] = perpendicDistFromLineSqrd(path[curr], path[prev], path[next])
-                if (next != high || !isOpenPath) {
-                    dsq[next] = perpendicDistFromLineSqrd(path[next], path[curr], path[next2])
-                }
-                curr = next
-            } else {
-                flags[curr] = true
-                curr = next
-                next = getNext(next, high, /* ref */flags)
-                prior2 = getPrior(prev, high, /* ref */flags)
-                dsq[curr] = perpendicDistFromLineSqrd(path[curr], path[prev], path[next])
-                if (prev != 0 || !isOpenPath) {
-                    dsq[prev] = perpendicDistFromLineSqrd(path[prev], path[prior2], path[curr])
-                }
-            }
-        }
-        val result = Path32() // len
-        for (i in 0 until len) {
-            if (!flags[i]) {
-                result.add(path[i])
-            }
-        }
-        return result
-    }
-
-    fun simplifyPaths(paths: Paths32, epsilon: Double, isOpenPath: Boolean = false): Paths32 {
-        val result = Paths32() // paths.size
-        for (path in paths) {
-            result.add(simplifyPath(path, epsilon, isOpenPath))
-        }
-        return result
-    }
-
     fun simplifyPath(path: PathD, epsilon: Double, isOpenPath: Boolean = false): PathD {
         val len = path.size
         val high = len - 1
@@ -1608,64 +1240,6 @@ object Clipper {
      * coordinates).
      *
      *
-     * Note: Duplicate vertices will be removed automatically from clipping
-     * solutions, but not collinear edges unless the Clipper object's
-     * PreserveCollinear property had been disabled.
-     */
-    fun trimCollinear(path: Path32, isOpen: Boolean = false): Path32 {
-        var len = path.size
-        var i = 0
-        if (!isOpen) {
-            while (i < len - 1 && InternalClipper32.crossProduct(path[len - 1], path[i], path[i + 1]) == 0.0) {
-                i++
-            }
-            while (i < len - 1 && InternalClipper32.crossProduct(path[len - 2], path[len - 1], path[i]) == 0.0) {
-                len--
-            }
-        }
-        if (len - i < 3) {
-            return if (!isOpen || len < 2 || path[0] == path[1]) {
-                Path32()
-            } else {
-                path
-            }
-        }
-        val result = Path32() // len - i
-        var last = path[i]
-        result.add(last)
-        i++
-        while (i < len - 1) {
-            if (InternalClipper32.crossProduct(last, path[i], path[i + 1]) == 0.0) {
-                i++
-                continue
-            }
-            last = path[i]
-            result.add(last)
-            i++
-        }
-        if (isOpen) {
-            result.add(path[len - 1])
-        } else if (InternalClipper32.crossProduct(last, path[len - 1], result[0]) != 0.0) {
-            result.add(path[len - 1])
-        } else {
-            while (result.size > 2 &&
-                InternalClipper32.crossProduct(result[result.size - 1], result[result.size - 2], result[0]) == 0.0
-            ) {
-                result.removeAt(result.size - 1)
-            }
-            if (result.size < 3) {
-                result.clear()
-            }
-        }
-        return result
-    }
-
-    /**
-     * This function removes the vertices between adjacent collinear segments. It
-     * will also remove duplicate vertices (adjacent vertices with identical
-     * coordinates).
-     *
-     *
      * With floating point paths, the precision parameter indicates the decimal
      * precision that's required when determining collinearity.
      *
@@ -1684,10 +1258,6 @@ object Clipper {
 
     fun pointInPolygon(pt: Point64, polygon: Path64): PointInPolygonResult {
         return InternalClipper.pointInPolygon(pt, polygon)
-    }
-
-    fun pointInPolygon(pt: Point32, polygon: Path32): PointInPolygonResult {
-        return InternalClipper32.pointInPolygon(pt, polygon)
     }
 
     fun pointInPolygon(pt: PointD?, polygon: PathD, precision: Int = 2): PointInPolygonResult {
@@ -1715,36 +1285,9 @@ object Clipper {
         var dx = co
         var dy = si
         val result = Path64() // steps
-        result.add(Point64(center.x + radiusX, center.x.toDouble()))
+        result.add(Point64(center.x + radiusX, center.y.toDouble()))
         for (i in 1 until steps) {
             result.add(Point64(center.x + radiusX * dx, center.y + radiusY * dy))
-            val x = dx * co - dy * si
-            dy = dy * co + dx * si
-            dx = x
-        }
-        return result
-    }
-
-    fun ellipse(center: Point32, radiusX: Double, radiusY: Double = 0.0, steps: Int = 0): Path32 {
-        var radiusY = radiusY
-        var steps = steps
-        if (radiusX <= 0) {
-            return Path32()
-        }
-        if (radiusY <= 0) {
-            radiusY = radiusX
-        }
-        if (steps <= 2) {
-            steps = ceil(PI * sqrt((radiusX + radiusY) / 2)).toInt()
-        }
-        val si: Double = sin(2 * PI / steps)
-        val co: Double = cos(2 * PI / steps)
-        var dx = co
-        var dy = si
-        val result = Path32() // steps
-        result.add(Point32(center.x + radiusX, center.x.toDouble()))
-        for (i in 1 until steps) {
-            result.add(Point32(center.x + radiusX * dx, center.y + radiusY * dy))
             val x = dx * co - dy * si
             dy = dy * co + dx * si
             dx = x
