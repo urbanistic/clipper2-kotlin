@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 
 class OffsetOrientationTest {
     @Test
-    fun offsettingOrientation1() = failsUntilStep(5) {
+    fun offsettingOrientation1() {
         val subject = Paths64.of(Clipper.makePath(intArrayOf(0, 0, 0, 5, 5, 5, 5, 0)))
 
         val solution = Clipper.inflatePaths(subject, 1.0, JoinType.Round, EndType.Polygon)
@@ -29,7 +29,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation2() = failsUntilStep(5) {
+    fun offsettingOrientation2() {
         val s1 = Clipper.makePath(intArrayOf(20, 220, 280, 220, 280, 280, 20, 280))
         val s2 = Clipper.makePath(intArrayOf(0, 200, 0, 300, 300, 300, 300, 200))
         val subject = Paths64.of(s1, s2)
@@ -55,7 +55,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation3() = failsUntilStep(5) {
+    fun offsettingOrientation3() {
         // PolyClipping/Clipper2#13
         // a stray negative sliver lower than the outer path must not reverse the group
         val sliver = Clipper.makePath(longArrayOf(33621, 18600, 33889, 18931, 33622, 18601, 33118, 18033))
@@ -79,7 +79,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation4() = failsUntilStep(5) {
+    fun offsettingOrientation4() {
         // a group holding only holes takes its orientation from the outer in another
         // group
         val outer = Clipper.makePath(longArrayOf(0, 0, 300, 0, 300, 300, 0, 300))
@@ -101,7 +101,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation5() = failsUntilStep(5) {
+    fun offsettingOrientation5() {
         // a group wound against another is its own outer, unless it lies inside that
         // group's outer
         val outer = makeSquare(0, 0, 1000, false)
@@ -120,7 +120,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation6() = failsUntilStep(5) {
+    fun offsettingOrientation6() {
         // the innermost enclosing path decides, so a group inside another group's hole
         // is an island
         val chain =
@@ -135,7 +135,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation7() = failsUntilStep(5) {
+    fun offsettingOrientation7() {
         // separate groups behave like one group when their paths' roles are unambiguous
         val outer = makeSquare(0, 0, 1000, false)
         val ringHole = makeSquare(500, 500, 400, true)
@@ -178,7 +178,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingOrientation8() = failsUntilStep(5) {
+    fun offsettingOrientation8() {
         // a container with many collinear vertices is searched through an index of its
         // edges
         val corners = Clipper.makePath(longArrayOf(0, 0, 1000, 0, 1000, 400, 400, 400, 400, 1000, 0, 1000))
@@ -209,7 +209,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingStrayHoles() = failsUntilStep(5) {
+    fun offsettingStrayHoles() {
         // a hole that no outer encloses contributes nothing, not even the loops of its
         // concave joins
         val outer = makeSquare(0, 0, 100, false)
@@ -259,7 +259,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingStrayHoleDoesNotOrient() = failsUntilStep(5) {
+    fun offsettingStrayHoleDoesNotOrient() {
         // the stray strip crosses the middle square without enclosing any of its
         // vertices, so it must not decide that the small square inside it is an island
         // rather than the middle square's hole
@@ -283,7 +283,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingStrayHoleChain() = failsUntilStep(5) {
+    fun offsettingStrayHoleChain() {
         // each strip is stray only once the hole beside the previous strip is known to
         // be a hole, so the whole chain must settle, however long
         for (mirror in listOf(false, true)) {
@@ -361,7 +361,7 @@ class OffsetOrientationTest {
     }
 
     @Test
-    fun offsettingZeroDeltaNormalizes() = failsUntilStep(5) {
+    fun offsettingZeroDeltaNormalizes() {
         // a zero delta is insignificant like any other below half a unit, so it
         // normalizes the winding too
         val square = Paths64.of(makeSquare(0, 0, 100, true))

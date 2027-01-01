@@ -9,75 +9,52 @@ import clipper2.core.Point64
 import kotlin.math.pow
 
 object Minkowski {
-    fun sum(pattern: Path64, path: Path64, isClosed: Boolean): Paths64 {
-        return Clipper.union(minkowskiInternal(pattern, path, true, isClosed), null, FillRule.NonZero)
+    fun sum(pattern: Path64, path: Path64, isClosed: Boolean): Paths64 = minkowski(pattern, path, true, isClosed)
+
+    fun sum(pattern: PathD, path: PathD, isClosed: Boolean): PathsD = sum(pattern, path, isClosed, 2)
+
+    fun sum(pattern: PathD, path: PathD, isClosed: Boolean, decimalPlaces: Int): PathsD =
+        minkowski(pattern, path, true, isClosed, decimalPlaces)
+
+    fun diff(pattern: Path64, path: Path64, isClosed: Boolean): Paths64 = minkowski(pattern, path, false, isClosed)
+
+    fun diff(pattern: PathD, path: PathD, isClosed: Boolean): PathsD = diff(pattern, path, isClosed, 2)
+
+    fun diff(pattern: PathD, path: PathD, isClosed: Boolean, decimalPlaces: Int): PathsD =
+        minkowski(pattern, path, false, isClosed, decimalPlaces)
+
+    private fun minkowski(
+        pattern: PathD,
+        path: PathD,
+        isSum: Boolean,
+        isClosed: Boolean,
+        decimalPlaces: Int
+    ): PathsD {
+        val scale = 10.0.pow(decimalPlaces)
+        val solution =
+            minkowski(Clipper.scalePath64(pattern, scale), Clipper.scalePath64(path, scale), isSum, isClosed)
+        return Clipper.scalePathsD(solution, 1 / scale)
     }
 
-    fun sum(pattern: PathD, path: PathD, isClosed: Boolean): PathsD {
-        return sum(pattern, path, isClosed, 2)
-    }
-
-    fun sum(pattern: PathD, path: PathD, isClosed: Boolean, decimalPlaces: Int): PathsD {
-        val scale: Double = 10.0.pow(decimalPlaces.toDouble())
-        val tmp: Paths64 = Clipper.union(
-            minkowskiInternal(Clipper.scalePath64(pattern, scale), Clipper.scalePath64(path, scale), true, isClosed),
-            null,
-            FillRule.NonZero
-        )
-        return Clipper.scalePathsD(tmp, 1 / scale)
-    }
-
-    fun diff(pattern: Path64, path: Path64, isClosed: Boolean): Paths64 {
-        return Clipper.union(minkowskiInternal(pattern, path, false, isClosed), null, FillRule.NonZero)
-    }
-
-    fun diff(pattern: PathD, path: PathD, isClosed: Boolean): PathsD {
-        return diff(pattern, path, isClosed, 2)
-    }
-
-    fun diff(pattern: PathD, path: PathD, isClosed: Boolean, decimalPlaces: Int): PathsD {
-        val scale: Double = 10.0.pow(decimalPlaces.toDouble())
-        val tmp: Paths64 = Clipper.union(
-            minkowskiInternal(Clipper.scalePath64(pattern, scale), Clipper.scalePath64(path, scale), false, isClosed),
-            null,
-            FillRule.NonZero
-        )
-        return Clipper.scalePathsD(tmp, 1 / scale)
-    }
-
-    private fun minkowskiInternal(pattern: Path64, path: Path64, isSum: Boolean, isClosed: Boolean): Paths64 {
-        val delta = if (isClosed) 0 else 1
-        val patLen: Int = pattern.size
-        val pathLen: Int = path.size
-        val tmp = Paths64() // new Paths64(pathLen);
-        for (pathPt in path) {
-            val path2 = Path64() // new Path64(patLen);
-            if (isSum) {
-                for (basePt in pattern) {
-                    path2.add(Point64.opAdd(pathPt, basePt))
-                }
-            } else {
-                for (basePt in pattern) {
-                    path2.add(Point64.opSubtract(pathPt, basePt))
-                }
-            }
-            tmp.add(path2)
+    private fun minkowski(pattern: Path64, path: Path64, isSum: Boolean, isClosed: Boolean): Paths64 {
+        if (pattern.isEmpty() || path.isEmpty()) return Paths64()
+        // the pattern at every vertex of the path
+        val moved = path.map { pt ->
+            pattern.map { if (isSum) Point64.opAdd(pt, it) else Point64.opSubtract(pt, it) }
         }
-        val result = Paths64() // Paths64((pathLen - delta) * patLen)
-        var g = if (isClosed) pathLen - 1 else 0
-        var h = patLen - 1
-        for (i in delta until pathLen) {
-            for (j in 0 until patLen) {
-                val quad: Path64 = Path64.of(tmp[g][h], tmp[i][h], tmp[i][j], tmp[g][j])
-                if (!Clipper.isPositive(quad)) {
-                    result.add(Clipper.reversePath(quad))
-                } else {
-                    result.add(quad)
-                }
+        // and the areas that its edges cover on the way from one vertex to the next
+        val quads = Paths64()
+        var g = if (isClosed) path.lastIndex else 0
+        var h = pattern.lastIndex
+        for (i in (if (isClosed) 0 else 1) until path.size) {
+            for (j in pattern.indices) {
+                val quad = Path64.of(moved[g][h], moved[i][h], moved[i][j], moved[g][j])
+                if (!Clipper.isPositive(quad)) quad.reverse()
+                quads.add(quad)
                 h = j
             }
             g = i
         }
-        return result
+        return Clipper.union(quads, FillRule.NonZero)
     }
 }

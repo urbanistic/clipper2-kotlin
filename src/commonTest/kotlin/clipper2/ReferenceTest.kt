@@ -19,6 +19,7 @@ import clipper2.engine.PolyPathD
 import clipper2.engine.PolyTree64
 import clipper2.engine.PolyTreeD
 import clipper2.offset.ClipperOffset
+import clipper2.offset.DeltaCallback64
 import clipper2.offset.EndType
 import clipper2.offset.JoinType
 import kotlin.test.Test
@@ -86,14 +87,25 @@ class ReferenceTest {
             case.boolean("preserveCollinear"),
             case.boolean("reverseSolution")
         ).apply {
+            val delta = case["delta"].toDouble()
+            if ("nonNegativeInput" in case) nonNegativeInput = case.boolean("nonNegativeInput")
+            if ("clampToRange" in case) clampToRange = case.boolean("clampToRange")
+            if ("callback" in case && case.boolean("callback")) {
+                deltaCallback = DeltaCallback64 { path, _, current, previous ->
+                    delta * ((current * 2 % path.size) + previous % 2) / 4
+                }
+            }
             var i = 0
             while ("group$i" in case) {
                 val (join, end, paths) = case["group${i++}"].split(" ", limit = 3)
                 addPaths(parsePaths(paths), JoinType.valueOf(join), EndType.valueOf(end))
             }
         }
-        check("solution") { text(Paths64().also { offset().execute(case["delta"].toDouble(), it) }) }
-        check("tree") { text(PolyTree64().also { offset().execute(case["delta"].toDouble(), it) }) }
+        val offset = offset()
+        check("solution") { text(Paths64().also { offset.execute(case["delta"].toDouble(), it) }) }
+        if ("errorCode" in case) check("errorCode") { offset.errorCode.toString() }
+        val tree = PolyTree64().also { offset().execute(case["delta"].toDouble(), it) }
+        check("tree") { if (case["tree"].startsWith("#")) shorten(text(tree)) else text(tree) }
     }
 
     @Test

@@ -14,18 +14,31 @@ internal object InternalClipper {
     /** The largest coordinate that the engine accepts. As a [Double] it rounds up to 2^61. */
     const val MAX_COORD = Long.MAX_VALUE shr 2
     const val MIN_COORD = -MAX_COORD
-    private const val Invalid64 = Long.MAX_VALUE
-    const val DEFAULT_ARC_TOLERANCE = 0.25
     private const val FLOATING_POINT_TOLERANCE = 1E-12
 
     /** Shorter segments keep a rounded crossing, see [getLineIntersectPt]. */
     private const val MIN_SNAP_LENGTH = 8.0
     private const val PRECISION_RANGE_ERROR = "Error: Precision is out of range."
+    private const val COORD_RANGE_ERROR = "Error - Values exceed the permitted range."
 
     fun checkPrecision(precision: Int) {
         if (precision < -8 || precision > 8) {
             throw IllegalArgumentException(PRECISION_RANGE_ERROR)
         }
+    }
+
+    /** Scales and rounds the path. Throws if that exceeds the coordinate range, and for NaN. */
+    fun scaleToInt64(path: PathD, scale: Double): Path64 {
+        val limit = MAX_COORD.toDouble()
+        val result = Path64()
+        for (pt in path) {
+            // negated so that NaN fails too
+            if (!(abs(pt.x * scale) <= limit && abs(pt.y * scale) <= limit)) {
+                throw IllegalArgumentException(COORD_RANGE_ERROR)
+            }
+            result.add(Point64(pt, scale))
+        }
+        return result
     }
 
     fun isAlmostZero(value: Double): Boolean {
@@ -103,33 +116,6 @@ internal object InternalClipper {
         return vec1.x * vec2.x + vec1.y * vec2.y
     }
 
-    fun checkCastInt64(v: Double): Long {
-        return if (v >= MAX_COORD.toDouble() || v <= MIN_COORD.toDouble()) Invalid64 else roundHalfEven(v)
-    }
-
-    /** Only for RectClip, until it uses [getLineIntersectPt]. */
-    fun getIntersectPt(
-        ln1a: Point64,
-        ln1b: Point64,
-        ln2a: Point64,
-        ln2b: Point64, /* out */
-        ip: Point64
-    ): Boolean {
-        val dy1 = (ln1b.y - ln1a.y).toDouble()
-        val dx1 = (ln1b.x - ln1a.x).toDouble()
-        val dy2 = (ln2b.y - ln2a.y).toDouble()
-        val dx2 = (ln2b.x - ln2a.x).toDouble()
-        val cp = dy1 * dx2 - dy2 * dx1
-        if (cp == 0.0) {
-            return false
-        }
-        val qx = dx1 * ln1a.y - dy1 * ln1a.x
-        val qy = dx2 * ln2a.y - dy2 * ln2a.x
-        ip.x = checkCastInt64((dx1 * qy - dx2 * qx) / cp)
-        ip.y = checkCastInt64((dy1 * qy - dy2 * qx) / cp)
-        return ip.x != Invalid64 && ip.y != Invalid64
-    }
-
     /**
      * Returns where the lines through the two segments cross, or null if they are parallel. The point is limited to the
      * first segment, but may lie outside the second.
@@ -189,38 +175,31 @@ internal object InternalClipper {
         return nearest
     }
 
-    fun segsIntersect(
-        seg1a: Point64,
-        seg1b: Point64,
-        seg2a: Point64,
-        seg2b: Point64,
-        inclusive: Boolean = false
-    ): Boolean {
-        return if (inclusive) {
-            val res1 = crossProduct(seg1a, seg2a, seg2b)
-            val res2 = crossProduct(seg1b, seg2a, seg2b)
-            if (res1 * res2 > 0) {
-                return false
-            }
-            val res3 = crossProduct(seg2a, seg1a, seg1b)
-            val res4 = crossProduct(seg2b, seg1a, seg1b)
-            if (res3 * res4 > 0) {
-                false
-            } else {
-                res1 != 0.0 || res2 != 0.0 || res3 != 0.0 || res4 != 0.0
-            }
-            // ensure NOT collinear
-        } else {
-            val dy1 = (seg1b.y - seg1a.y).toDouble()
-            val dx1 = (seg1b.x - seg1a.x).toDouble()
-            val dy2 = (seg2b.y - seg2a.y).toDouble()
-            val dx2 = (seg2b.x - seg2a.x).toDouble()
-            val det = dy1 * dx2 - dy2 * dx1
-            if (det == 0.0) return false // parallel
-            val x = (seg1a.x - seg2a.x).toDouble()
-            val y = (seg1a.y - seg2a.y).toDouble()
-            isStrictlyBetween(x * dy2 - y * dx2, det) && isStrictlyBetween(x * dy1 - y * dx1, det)
-        }
+    /** As the other function, without rounding. The point is limited to the first segment. */
+    fun getLineIntersectPt(ln1a: PointD, ln1b: PointD, ln2a: PointD, ln2b: PointD): PointD? {
+        val dx1 = ln1b.x - ln1a.x
+        val dy1 = ln1b.y - ln1a.y
+        val dx2 = ln2b.x - ln2a.x
+        val dy2 = ln2b.y - ln2a.y
+        val det = dy1 * dx2 - dy2 * dx1
+        if (det == 0.0) return null
+        val t = ((ln1a.x - ln2a.x) * dy2 - (ln1a.y - ln2a.y) * dx2) / det
+        if (t <= 0.0) return ln1a
+        if (t >= 1.0) return ln1b
+        return PointD(ln1a.x + t * dx1, ln1a.y + t * dy1)
+    }
+
+    /** Whether the segments cross. Touching at an end point doesn't count. */
+    fun segsIntersect(seg1a: Point64, seg1b: Point64, seg2a: Point64, seg2b: Point64): Boolean {
+        val dy1 = (seg1b.y - seg1a.y).toDouble()
+        val dx1 = (seg1b.x - seg1a.x).toDouble()
+        val dy2 = (seg2b.y - seg2a.y).toDouble()
+        val dx2 = (seg2b.x - seg2a.x).toDouble()
+        val det = dy1 * dx2 - dy2 * dx1
+        if (det == 0.0) return false // parallel
+        val x = (seg1a.x - seg2a.x).toDouble()
+        val y = (seg1a.y - seg2a.y).toDouble()
+        return isStrictlyBetween(x * dy2 - y * dx2, det) && isStrictlyBetween(x * dy1 - y * dx1, det)
     }
 
     /** Whether t / det lies between 0 and 1. */

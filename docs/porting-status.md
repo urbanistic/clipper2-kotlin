@@ -8,38 +8,31 @@ From Clipper2 1.2.29 (C#, 2023) to 3.0. Target: PolyClipping/Clipper2 `f7b9c8b`,
 2. [x] `Clipper32` removed, with all `*32` types and functions
 3. [x] Reference results from C++, upstream and Java tests in `commonTest`
 4. [x] Core and engine, ported from C++ `f7b9c8b`, with the engine fixes that the Java port lacks
-5. [ ] Offset, RectClip, Minkowski and helper functions
-6. [ ] Upstream fixes that the Java port lacks (only those outside the engine are left)
+5. [x] Offset, RectClip, Minkowski and helper functions, ported from C++ `f7b9c8b`
+6. [ ] Upstream fixes that the Java port lacks. None is known to be left, as steps 4 and 5 ported from C++ directly. Go
+   through the upstream commits once more to confirm it
 7. [ ] Speed, documentation, CI, release
 
-## What the tests still show
+## What the tests show
 
-Step 3 recorded what differs from C++ today. Each step has to shrink these lists, and they fail when something on them
-works. How that works is in the skill `build-and-test`.
+Every case of the C++ reference data gives the same points as C++: `known-differences.txt` is empty. No upstream test is
+wrapped in `failsUntilStep` or ignored. Both mechanisms stay for the next upstream update, see the skill `build-and-test`.
 
-- `known-differences.txt`: the cases of the C++ reference data whose results differ.
-- `failsUntilStep(n)` in `src/commonTest/kotlin/clipper2/upstream`: upstream tests that step `n` makes pass. The step is
-  an estimate. If a test needs a later step, change the number and say why.
-- `@Ignore` in `CppTest`: deep recursion in `ramerDouglasPeucker`, which overflows the stack. Step 5.
-- `rectclip.endless` in `known-differences.txt`: coordinates near the limit on which the old rect clip never ends.
-  Step 5.
+Checked once, but too big for the repository:
 
-Since step 4 all boolean operations, open paths and trees of the reference data equal C++ exactly: `boolean`, `files` and
-the boolean part of `double` have no known differences. `clipper_subtract.txt` and `clipper_inflate.txt` (286,000 and
-195,000 points, as trees) also gave the same points as C++. They are too big for the repository, so `StripeIndexTest` has
-a generated case instead.
+- Step 4: `clipper_subtract.txt` and `clipper_inflate.txt` (286,000 and 195,000 points, as trees) equal C++.
+  `StripeIndexTest` has a generated case instead.
+- Step 5: 5000 random offsets (mixed groups, callbacks, options, coordinates at the limit), 2400 rect clips and 420
+  Minkowski sums and differences equal C++. Of 2400 ellipses, 3 had a point one unit off on the JVM. Its `sin` rounds the
+  last digit differently from glibc, and the point lay exactly between two integers. We can't avoid that.
+  For the same reason, round joins with a radius near 2^60 differ between platforms by a few thousand units, which is
+  5e-15 of the coordinates.
 
-Upstream tests that need an API we don't have yet:
+Never ported: the C export, Z callback, high precision and 32-bit tests (`TestIntersectInt32SpanBeyondIntMax`).
 
-- Step 5: in `OffsetTest` the delta callback, bevel joins, non-negative input and out-of-range tests
-  (`offsetsDeltaCallback*`, `offsetsSinglePointDeltaCallbackNormals`, `offsetsDegeneratePathCallbackKeepsGrowth`,
-  `offsetsNonNegativeInputKeepsRegion`, `offsetsNearReversedConcaveJoins`, `offsetsArcStepsOutOfRange`,
-  `offsetsDeltaOutOfRange`, `offsetsClampToRange`, `offsetsInputOutOfRange`, `offsetsEllipseStepsOutOfRange`),
-  `RegressionTest.pointDEqualityIsExact`, and `TestRectOpPlus`.
-- Never: the C export, Z callback, high precision and 32-bit tests (`TestIntersectInt32SpanBeyondIntMax`).
-
-`TestPolygons`, `TestLines`, `TestPolytrees` and `TestOffset` are the tests of 1.2.29. The first three are covered by
-`upstream` now, `TestOffset` after step 5. Delete all four then.
+`TestPolygons`, `TestLines`, `TestPolytrees` and `TestOffset` are the tests of 1.2.29. `upstream` covers them, so they can
+go once the maintainer agrees. Two tests of `TestOffset` contradicted 3.0 and are gone already: `test4` (now
+`OffsetTest.offsets4`) and `testOffsetOrientation` (now `OffsetOrientationTest.offsettingOrientation1`).
 
 ## Upstream fixes missing in Clipper2-java `1d92e84`
 
@@ -76,22 +69,42 @@ With the engine of 3.0 (step 4):
   `ReuseableDataContainer64`. Use `Clipper.getBounds` instead.
 - Speed: uniting 5000 random triangles takes 18 instead of 41 ms on the JVM and 226 instead of 508 ms in JS.
 
-To come with 3.0:
+With offset, rect clip and helpers of 3.0 (step 5):
 
-- Offsetting an **open path** moves it by delta to each side. 1.2.29 used half of delta (upstream `c3839ac`, #707).
-- Offset results always have positive outer and negative hole paths, unless `reverseSolution` is set.
-- A delta of 0 no longer returns the input unchanged.
-- `Clipper.ellipse` uses more steps.
+- Offsetting an **open path** moves it by delta to each side. 1.2.29 used half of delta (upstream `c3839ac`, #707), so halve
+  delta to keep the old width.
+- **Offset results always have positive outer and negative hole paths**, unless `reverseSolution` is set. They used to follow
+  the input's orientation. Holes that no outer polygon encloses are dropped.
+- A delta of 0 no longer returns the input unchanged: polygons are united, and open paths vanish.
+- **The default `arcTolerance` is 0 instead of 0.25**, as in C++. Round joins are then accurate to delta / 500, so small
+  offsets get more points and large ones fewer. Pass `arcTolerance = 0.25` for a fixed accuracy.
+- `inflatePaths` has an `arcTolerance` parameter.
+- New in `ClipperOffset`: `JoinType.Bevel`, `deltaCallback`, `nonNegativeInput`, `clampToRange` and `errorCode`. Coordinates,
+  deltas or arcs out of range give an empty solution and `errorCode` 64. `execute` without paths gives an empty solution
+  instead of an exception.
+- `mergeGroups` (offset) and `convexOnly` (rect clip) have no effect any more, as upstream removed both.
+- Rect clip: results no longer share points with the input, lines keep vertices inside, and coordinates near the limit no
+  longer cause an endless loop. `RectD` rectangles are rounded to the precision instead of truncated.
+- `RectClipLines.execute(paths, convexOnly)` clips lines. It used to clip polygons.
+- `scalePath64` and everything that uses it throw `IllegalArgumentException` for NaN and for values beyond 2^61 after
+  scaling, as `ClipperD` does. `scalePoint64` and `scaleRect` round instead of truncating.
+- `PointD` equality is exact. It had a tolerance, which `hashCode` didn't follow. Use `PointD.opEquals` for a tolerance.
+- `RectD`s that only touch intersect, as for `Rect64`.
+- `simplifyPath` keeps both ends of an open path. `ramerDouglasPeucker` no longer overflows the stack.
+- `Clipper.ellipse` takes one step less by default, and is empty when it exceeds the coordinate range.
+- `Clipper.distance` is right for distances above 3e9. `distanceSqr` of `Point64` still returns a `Long`, which overflows
+  there.
+- No longer public: `ClipperOffset.executeInternal`, and the nested classes and protected members of `RectClip`.
+- Speed is about as before.
 
-## Known problems in the current code
+## Known problems and decisions
 
-- `simplifyPath` can drop the end of an open path. Upstream's `TestSimplifyPath` (`0,0, 1,1, 0,20, 0,21, 1,40, 0,41,
-  0,60, 0,61, 0,80, 1,81, 0,100` with epsilon 2) has to give `0,0, 0,100` but ends at `0,60`. Step 5.
-- `simplifyPath` is inconsistent: the last parameter is `isClosedPath = false` for `Path64`, but `isOpenPath = false`
-  for `PathD`. Upstream has `isClosedPath = true` for both. Step 5 has to decide without silently changing callers.
-- `InternalClipper.segsIntersect` with `inclusive = true` still works as before. The C++ version also returns true for some
-  disjoint segments. Only the rect clip uses it, and only that still uses the old `getIntersectPt`. Decide in step 5.
-- `ClipperOffset.execute` throws if no path was added. Step 5.
+- `simplifyPath` stays inconsistent: the last parameter is `isClosedPath = false` for `Path64`, but `isOpenPath = false` for
+  `PathD`. Upstream has `isClosedPath = true` for both. Changing a default would silently change callers, so it is only
+  documented.
+- `InternalClipper.segsIntersect` has no `inclusive` variant any more. Nothing used it, and the one of C++ returns true for
+  some disjoint segments.
+- The library no longer uses `tangible.RefObject` and `OutObject`. They are still public, and `TestPolytrees` uses them.
 - The dump in `api/` names the native target of the build host (Windows), so a check on Linux needs a decision. Step 7.
 
 ## Migrating from Clipper32

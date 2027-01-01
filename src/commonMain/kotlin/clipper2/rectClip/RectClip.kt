@@ -1,19 +1,21 @@
 package clipper2.rectClip
 
-import Clipper.getBounds
-import clipper2.core.InternalClipper.crossProduct
-import clipper2.core.InternalClipper.getIntersectPt
+import Clipper
+import clipper2.core.InternalClipper.crossProductSign
+import clipper2.core.InternalClipper.getLineIntersectPt
+import clipper2.core.InternalClipper.isCollinear
 import clipper2.core.InternalClipper.pointInPolygon
-import clipper2.core.InternalClipper.segsIntersect
 import clipper2.core.JsClassExport
 import clipper2.core.Path64
 import clipper2.core.Paths64
 import clipper2.core.Point64
 import clipper2.core.Rect64
 import clipper2.engine.PointInPolygonResult
-import tangible.OutObject
-import tangible.RefObject
-import kotlin.jvm.JvmStatic
+import clipper2.rectClip.Location.BOTTOM
+import clipper2.rectClip.Location.INSIDE
+import clipper2.rectClip.Location.LEFT
+import clipper2.rectClip.Location.RIGHT
+import clipper2.rectClip.Location.TOP
 import kotlin.math.abs
 
 /**
@@ -29,942 +31,603 @@ import kotlin.math.abs
  */
 @JsClassExport
 open class RectClip(rect: Rect64) {
-    protected class OutPt2(var pt: Point64) {
-        var next: OutPt2? = null
+    internal val rect = rect.clone()
+    private val midPoint = rect.midPoint()
+    internal val rectPath = rect.asPath()
 
-        var prev: OutPt2? = null
-        var ownerIdx = 0
+    /** The rings of the current path. It can be broken into several, and joining leaves gaps. */
+    internal val results = mutableListOf<OutPt2?>()
 
-        var edge: MutableList<OutPt2?>? = null
-    }
+    /** The ring points on each side of the rectangle, clockwise and counter-clockwise. */
+    private val edges = List(8) { mutableListOf<OutPt2?>() }
+    private val startLocs = mutableListOf<Location>()
 
-    enum class Location {
-        LEFT,
-        TOP,
-        RIGHT,
-        BOTTOM,
-        INSIDE
-    }
+    // the results of getNextLocation and getIntersection
+    internal var location = INSIDE
+    internal var nextIndex = 0
+    internal var crossing = INSIDE
+    internal var intersection = Point64()
 
-    protected val rect: Rect64
-    protected val mp: Point64
-    protected val rectPath: Path64
-    protected var pathBounds: Rect64? = null
-    protected var results: MutableList<OutPt2?>
-    protected var edges: Array<MutableList<OutPt2?>>
-    protected var currIdx = -1
-
-    init {
-        currIdx = -1
-        this.rect = rect
-        mp = rect.midPoint()
-        rectPath = this.rect.asPath()
-        results = mutableListOf<OutPt2?>()
-        edges = Array<MutableList<OutPt2?>>(8) { mutableListOf() }
-    }
-
-    protected fun add(pt: Point64, startingNewPath: Boolean = false): OutPt2? {
-        // this method is only called by InternalExecute.
-        // Later splitting and rejoining won't create additional op's,
-        // though they will change the (non-storage) fResults count.
-        var currIdx = results.size
-        val result: OutPt2
-        if (currIdx == 0 || startingNewPath) {
-            result = OutPt2(pt)
-            results.add(result)
-            result.ownerIdx = currIdx
-            result.prev = result
-            result.next = result
-        } else {
-            currIdx--
-            val prevOp: OutPt2? = results[currIdx]
-            if (prevOp!!.pt === pt) {
-                return prevOp
+    /**
+     * Clips closed paths.
+     *
+     * @param convexOnly has no effect any more. It used to skip the cleaning up that only concave paths need.
+     */
+    open fun execute(paths: Paths64, convexOnly: Boolean = false): Paths64 {
+        val solution = Paths64()
+        if (rect.isEmpty()) return solution
+        for (path in paths) {
+            if (path.size < 3) continue
+            val pathBounds = Clipper.getBounds(path)
+            if (!rect.intersects(pathBounds)) continue // the path must be completely outside the rectangle
+            if (rect.contains(pathBounds)) {
+                // the path must be completely inside
+                solution.add(Path64().also { copy -> path.forEach { copy.add(it.clone()) } })
+                continue
             }
-            result = OutPt2(pt)
-            result.ownerIdx = currIdx
-            result.next = prevOp!!.next
-            prevOp.next!!.prev = result
-            prevOp.next = result
-            result.prev = prevOp
-            results[currIdx] = result
+            clip(path, pathBounds)
+            checkEdges()
+            for (i in 0 until 4) tidyEdge(i, edges[i * 2], edges[i * 2 + 1])
+            for (op in results) getPath(op)?.let { solution.add(it) }
+            clear()
         }
-        return result
+        return solution
     }
 
-    private fun addCorner(prev: Location?, curr: Location?) {
-        if (headingClockwise(prev, curr)) {
-            add(rectPath[prev!!.ordinal])
-        } else {
-            add(rectPath[curr!!.ordinal])
-        }
+    private fun clear() {
+        results.clear()
+        for (edge in edges) edge.clear()
+        startLocs.clear()
     }
 
-    private fun addCorner(loc: RefObject<Location>, isClockwise: Boolean) {
-        if (isClockwise) {
-            add(rectPath[loc.argValue!!.ordinal])
-            loc.argValue = getAdjacentLocation(loc.argValue, true)
-        } else {
-            loc.argValue = getAdjacentLocation(loc.argValue, false)
-            add(rectPath[loc.argValue!!.ordinal])
-        }
-    }
-
-    protected fun getNextLocation(path: Path64, loc: RefObject<Location>, i: RefObject<Int>, highI: Int) {
-        when (loc.argValue) {
-            Location.LEFT -> {
-                while (i.argValue!! <= highI && path[i.argValue!!].x <= rect.left) {
-                    i.argValue = i.argValue!! + 1
-                }
-                if (i.argValue!! > highI) {
-                    return
-                }
-                if (path[i.argValue!!].x >= rect.right) {
-                    loc.argValue = Location.RIGHT
-                } else if (path[i.argValue!!].y <= rect.top) {
-                    loc.argValue = Location.TOP
-                } else if (path[i.argValue!!].y >= rect.bottom) {
-                    loc.argValue = Location.BOTTOM
-                } else {
-                    loc.argValue = Location.INSIDE
-                }
-            }
-
-            Location.TOP -> {
-                while (i.argValue!! <= highI && path[i.argValue!!].y <= rect.top) {
-                    i.argValue = i.argValue!! + 1
-                }
-                if (i.argValue!! > highI) {
-                    return
-                }
-                if (path[i.argValue!!].y >= rect.bottom) {
-                    loc.argValue = Location.BOTTOM
-                } else if (path[i.argValue!!].x <= rect.left) {
-                    loc.argValue = Location.LEFT
-                } else if (path[i.argValue!!].x >= rect.right) {
-                    loc.argValue = Location.RIGHT
-                } else {
-                    loc.argValue = Location.INSIDE
-                }
-            }
-
-            Location.RIGHT -> {
-                while (i.argValue!! <= highI && path[i.argValue!!].x >= rect.right) {
-                    i.argValue = i.argValue!! + 1
-                }
-                if (i.argValue!! > highI) {
-                    return
-                }
-                if (path[i.argValue!!].x <= rect.left) {
-                    loc.argValue = Location.LEFT
-                } else if (path[i.argValue!!].y <= rect.top) {
-                    loc.argValue = Location.TOP
-                } else if (path[i.argValue!!].y >= rect.bottom) {
-                    loc.argValue = Location.BOTTOM
-                } else {
-                    loc.argValue = Location.INSIDE
-                }
-            }
-
-            Location.BOTTOM -> {
-                while (i.argValue!! <= highI && path[i.argValue!!].y >= rect.bottom) {
-                    i.argValue = i.argValue!! + 1
-                }
-                if (i.argValue!! > highI) {
-                    return
-                }
-                if (path[i.argValue!!].y <= rect.top) {
-                    loc.argValue = Location.TOP
-                } else if (path[i.argValue!!].x <= rect.left) {
-                    loc.argValue = Location.LEFT
-                } else if (path[i.argValue!!].x >= rect.right) {
-                    loc.argValue = Location.RIGHT
-                } else {
-                    loc.argValue = Location.INSIDE
-                }
-            }
-
-            Location.INSIDE -> {
-                while (i.argValue!! <= highI) {
-                    if (path[i.argValue!!].x < rect.left) {
-                        loc.argValue = Location.LEFT
-                    } else if (path[i.argValue!!].x > rect.right) {
-                        loc.argValue = Location.RIGHT
-                    } else if (path[i.argValue!!].y > rect.bottom) {
-                        loc.argValue = Location.BOTTOM
-                    } else if (path[i.argValue!!].y < rect.top) {
-                        loc.argValue = Location.TOP
-                    } else {
-                        add(path[i.argValue!!])
-                        i.argValue = i.argValue!! + 1
-                        continue
-                    }
-                    break
-                }
-            }
-
-            else -> {}
-        }
-    }
-
-    private fun executeInternal(path: Path64) {
-        if (path.size < 3 || rect.isEmpty()) {
+    internal fun add(pt: Point64, startNew: Boolean = false) {
+        // This is only called while following the path. Splitting and rejoining later won't create more points.
+        if (results.isEmpty() || startNew) {
+            results.add(OutPt2(pt, results.size))
             return
         }
-        val startLocs: MutableList<Location?> = mutableListOf<Location?>()
-        var firstCross = Location.INSIDE
-        val crossingLoc = RefObject(firstCross)
-        val prev = RefObject(firstCross)
-        val i = RefObject(0)
-        val highI = path.size - 1
-        val loc = RefObject<Location>(null)
-        if (!getLocation(rect, path[highI], loc)) {
-            i.argValue = highI - 1
-            while (i.argValue!! >= 0 && !getLocation(rect, path[i.argValue!!], prev)) {
-                i.argValue = i.argValue!! - 1
+        val index = results.lastIndex
+        val previous = results[index]!!
+        if (previous.pt == pt) return
+        val op = OutPt2(pt, index)
+        op.next = previous.next
+        previous.next.prev = op
+        previous.next = op
+        op.prev = previous
+        results[index] = op
+    }
+
+    private fun addCorner(prev: Location, curr: Location) {
+        add(rectPath[(if (isHeadingClockwise(prev, curr)) prev else curr).ordinal])
+    }
+
+    /** Returns the location after the corner. */
+    private fun addCorner(loc: Location, isClockwise: Boolean): Location {
+        val adjacent = getAdjacentLocation(loc, isClockwise)
+        add(rectPath[(if (isClockwise) loc else adjacent).ordinal])
+        return adjacent
+    }
+
+    /** Moves [nextIndex] to the first vertex that leaves [location], and sets that to the vertex's location. */
+    internal fun getNextLocation(path: Path64) {
+        var i = nextIndex
+        when (location) {
+            LEFT -> while (i < path.size && path[i].x <= rect.left) i++
+            TOP -> while (i < path.size && path[i].y <= rect.top) i++
+            RIGHT -> while (i < path.size && path[i].x >= rect.right) i++
+            BOTTOM -> while (i < path.size && path[i].y >= rect.bottom) i++
+            INSIDE -> while (i < path.size && isInsideOrOn(path[i])) add(path[i++])
+        }
+        nextIndex = i
+        if (i == path.size) return
+        val pt = path[i]
+        location = when (location) {
+            LEFT -> if (pt.x >= rect.right) RIGHT else verticalLocation(pt) ?: INSIDE
+            RIGHT -> if (pt.x <= rect.left) LEFT else verticalLocation(pt) ?: INSIDE
+            TOP -> if (pt.y >= rect.bottom) BOTTOM else horizontalLocation(pt) ?: INSIDE
+            BOTTOM -> if (pt.y <= rect.top) TOP else horizontalLocation(pt) ?: INSIDE
+            INSIDE -> when {
+                pt.x < rect.left -> LEFT
+                pt.x > rect.right -> RIGHT
+                pt.y > rect.bottom -> BOTTOM
+                else -> TOP
             }
-            if (i.argValue!! < 0) {
-                for (pt in path) {
-                    add(pt)
-                }
+        }
+    }
+
+    private fun isInsideOrOn(pt: Point64) =
+        pt.x >= rect.left && pt.x <= rect.right && pt.y >= rect.top && pt.y <= rect.bottom
+
+    private fun verticalLocation(pt: Point64): Location? =
+        if (pt.y <= rect.top) {
+            TOP
+        } else if (pt.y >= rect.bottom) {
+            BOTTOM
+        } else {
+            null
+        }
+
+    private fun horizontalLocation(pt: Point64): Location? =
+        if (pt.x <= rect.left) {
+            LEFT
+        } else if (pt.x >= rect.right) {
+            RIGHT
+        } else {
+            null
+        }
+
+    /**
+     * Sets [intersection] to the one closest to [p] of the segment from [p] to [p2] with the rectangle, and [crossing] to
+     * its side. [from] is the location of [p]. Returns false and keeps [crossing] if there is none.
+     */
+    internal fun getIntersection(p: Point64, p2: Point64, from: Location): Boolean {
+        val side = when (from) {
+            LEFT -> when {
+                crosses(p, p2, LEFT) -> LEFT
+                p.y < rect.top && crosses(p, p2, TOP) -> TOP
+                crosses(p, p2, BOTTOM) -> BOTTOM
+                else -> return false
+            }
+            TOP -> when {
+                crosses(p, p2, TOP) -> TOP
+                p.x < rect.left && crosses(p, p2, LEFT) -> LEFT
+                crosses(p, p2, RIGHT) -> RIGHT
+                else -> return false
+            }
+            RIGHT -> when {
+                crosses(p, p2, RIGHT) -> RIGHT
+                p.y < rect.top && crosses(p, p2, TOP) -> TOP
+                crosses(p, p2, BOTTOM) -> BOTTOM
+                else -> return false
+            }
+            BOTTOM -> when {
+                crosses(p, p2, BOTTOM) -> BOTTOM
+                p.x < rect.left && crosses(p, p2, LEFT) -> LEFT
+                crosses(p, p2, RIGHT) -> RIGHT
+                else -> return false
+            }
+            INSIDE -> when {
+                crosses(p, p2, LEFT) -> LEFT
+                crosses(p, p2, TOP) -> TOP
+                crosses(p, p2, RIGHT) -> RIGHT
+                crosses(p, p2, BOTTOM) -> BOTTOM
+                else -> return false
+            }
+        }
+        crossing = side
+        return true
+    }
+
+    private fun crosses(p: Point64, p2: Point64, side: Location): Boolean {
+        intersection = when (side) {
+            LEFT -> getSegmentIntersection(p, p2, rectPath[0], rectPath[3])
+            TOP -> getSegmentIntersection(p, p2, rectPath[0], rectPath[1])
+            RIGHT -> getSegmentIntersection(p, p2, rectPath[1], rectPath[2])
+            else -> getSegmentIntersection(p, p2, rectPath[2], rectPath[3])
+        } ?: return false
+        return true
+    }
+
+    /** Follows the path and collects what lies inside the rectangle, going along the rectangle's edges outside it. */
+    private fun clip(path: Path64, pathBounds: Rect64) {
+        val highI = path.lastIndex
+        location = getLocation(rect, path[highI])
+        if (isOn(path[highI])) {
+            var i = highI
+            while (i > 0 && isOn(path[i - 1])) i--
+            if (i == 0) {
+                // all of the path must be inside the rectangle
+                for (pt in path) add(pt)
                 return
             }
-            if (prev.argValue == Location.INSIDE) {
-                loc.argValue = Location.INSIDE
-            }
+            if (getLocation(rect, path[i - 1]) == INSIDE) location = INSIDE
         }
-        val startingLoc = loc.argValue
+        val startingLoc = location
+        var crossingLoc = INSIDE
+        var firstCross = INSIDE
 
-        // /////////////////////////////////////////////////
-        i.argValue = 0
-        while (i.argValue!! <= highI) {
-            prev.argValue = loc.argValue
-            val prevCrossLoc = crossingLoc.argValue
-            getNextLocation(path, loc, i, highI)
-            if (i.argValue!! > highI) {
-                break
-            }
-            val prevPt = if (i.argValue == 0) path[highI] else path[i.argValue!! - 1]
-            crossingLoc.argValue = loc.argValue
-            val ip = Point64()
-            if (!getIntersection(rectPath, path[i.argValue!!], prevPt, crossingLoc, ip)) {
+        nextIndex = 0
+        while (nextIndex <= highI) {
+            var prev = location
+            val crossingPrev = crossingLoc
+            getNextLocation(path)
+            val i = nextIndex
+            if (i > highI) break
+            val pt = path[i]
+            val prevPt = path[if (i > 0) i - 1 else highI]
+
+            crossingLoc = location
+            if (!getIntersection(pt, prevPt, location)) {
                 // ie remaining outside
-                if (prevCrossLoc == Location.INSIDE) {
-                    val isClockw = isClockwise(
-                        prev.argValue,
-                        loc.argValue,
-                        prevPt,
-                        path[i.argValue!!],
-                        mp
-                    )
+                if (crossingPrev == INSIDE) {
+                    val isClockwise = isClockwise(prev, location, prevPt, pt)
                     do {
-                        startLocs.add(prev.argValue)
-                        prev.argValue = getAdjacentLocation(prev.argValue, isClockw)
-                    } while (prev.argValue != loc.argValue)
-                    crossingLoc.argValue = prevCrossLoc // still not crossed
-                } else if (prev.argValue != Location.INSIDE && prev.argValue != loc.argValue) {
-                    val isClockw = isClockwise(
-                        prev.argValue,
-                        loc.argValue,
-                        prevPt,
-                        path[i.argValue!!],
-                        mp
-                    )
+                        startLocs.add(prev)
+                        prev = getAdjacentLocation(prev, isClockwise)
+                    } while (prev != location)
+                    crossingLoc = crossingPrev // still not crossed
+                } else if (prev != INSIDE && prev != location) {
+                    val isClockwise = isClockwise(prev, location, prevPt, pt)
                     do {
-                        addCorner(prev, isClockw)
-                    } while (prev.argValue != loc.argValue)
+                        prev = addCorner(prev, isClockwise)
+                    } while (prev != location)
                 }
-                i.argValue = i.argValue!! + 1
+                nextIndex++
                 continue
             }
 
-            // //////////////////////////////////////////////////
-            // we must be crossing the rect boundary to get here
-            // //////////////////////////////////////////////////
-            if (loc.argValue == Location.INSIDE) // path must be entering rect
-                {
-                    if (firstCross == Location.INSIDE) {
-                        firstCross = crossingLoc.argValue!!
-                        startLocs.add(prev.argValue)
-                    } else if (prev.argValue != crossingLoc.argValue) {
-                        val isClockw = isClockwise(
-                            prev.argValue,
-                            crossingLoc.argValue,
-                            prevPt,
-                            path[i.argValue!!],
-                            mp
-                        )
-                        do {
-                            addCorner(prev, isClockw)
-                        } while (prev.argValue != crossingLoc.argValue)
-                    }
-                } else if (prev.argValue != Location.INSIDE) {
-                // passing right through rect. 'ip' here will be the second
-                // intersect pt but we'll also need the first intersect pt (ip2)
-                loc.argValue = prev.argValue
-                val ip2 = Point64()
-                getIntersection(rectPath, prevPt, path[i.argValue!!], loc, ip2)
-                if (prevCrossLoc != Location.INSIDE) {
-                    addCorner(prevCrossLoc, loc.argValue)
+            // we must be crossing the rectangle's boundary to get here
+            crossingLoc = crossing
+            val ip = intersection
+            if (location == INSIDE) { // path must be entering the rectangle
+                if (firstCross == INSIDE) {
+                    firstCross = crossingLoc
+                    startLocs.add(prev)
+                } else if (prev != crossingLoc) {
+                    val isClockwise = isClockwise(prev, crossingLoc, prevPt, pt)
+                    do {
+                        prev = addCorner(prev, isClockwise)
+                    } while (prev != crossingLoc)
                 }
-                if (firstCross == Location.INSIDE) {
-                    firstCross = loc.argValue!!
-                    startLocs.add(prev.argValue)
+            } else if (prev != INSIDE) {
+                // Passing right through the rectangle. 'ip' here will be the second intersection, but we also need the
+                // first. Should rounding hide that, intersection keeps the second.
+                crossing = prev
+                getIntersection(prevPt, pt, prev)
+                val ip2 = intersection
+                if (crossingPrev != INSIDE && crossingPrev != crossing) addCorner(crossingPrev, crossing) // #579
+                if (firstCross == INSIDE) {
+                    firstCross = crossing
+                    startLocs.add(prev)
                 }
-                loc.argValue = crossingLoc.argValue
+                location = crossingLoc
                 add(ip2)
-                if (ip.opEquals(ip2)) {
-                    // it's very likely that path[i] is on rect
-                    getLocation(rect, path[i.argValue!!], loc)
-                    addCorner(crossingLoc.argValue, loc.argValue)
-                    crossingLoc.argValue = loc.argValue
+                if (ip == ip2) {
+                    // it's very likely that path[i] is on the rectangle
+                    location = getLocation(rect, pt)
+                    addCorner(crossingLoc, location)
+                    crossingLoc = location
                     continue
                 }
-            } else // path must be exiting rect
-                {
-                    loc.argValue = crossingLoc.argValue
-                    if (firstCross == Location.INSIDE) {
-                        firstCross = crossingLoc.argValue!!
-                    }
-                }
+            } else { // path must be exiting the rectangle
+                location = crossingLoc
+                if (firstCross == INSIDE) firstCross = crossingLoc
+            }
             add(ip)
-        } // while i <= highI
-        // /////////////////////////////////////////////////
-        if (firstCross == Location.INSIDE) {
-            // path never intersects
-            if (startingLoc != Location.INSIDE) {
-                if (pathBounds!!.contains(rect) && path1ContainsPath2(path, rectPath)) {
-                    for (j in 0..3) {
-                        add(rectPath[j])
-                        addToEdge(edges[j * 2], results[0])
-                    }
+        }
+
+        if (firstCross == INSIDE) {
+            // The path never crosses. If it is outside the rectangle, it may still contain it.
+            if (startingLoc != INSIDE && pathBounds.contains(rect) && path1ContainsPath2(path, rectPath)) {
+                val isClockwisePath = startLocsAreClockwise(startLocs)
+                for (j in 0 until 4) {
+                    val k = if (isClockwisePath) j else 3 - j // reverses the result
+                    add(rectPath[k])
+                    // we may well need to do some splitting later, so
+                    addToEdge(edges[k * 2], results[0]!!)
                 }
             }
-        } else if (loc.argValue != Location.INSIDE && (loc.argValue != firstCross || startLocs.size > 2)) {
-            if (startLocs.size > 0) {
-                prev.argValue = loc.argValue
-                for (loc2 in startLocs) {
-                    if (prev.argValue == loc2) {
-                        continue
-                    }
-                    addCorner(prev, headingClockwise(prev.argValue, loc2))
-                    prev.argValue = loc2
-                }
-                loc.argValue = prev.argValue
+        } else if (location != INSIDE && (location != firstCross || startLocs.size > 2)) {
+            var loc = location
+            for (next in startLocs) {
+                if (loc == next) continue
+                addCorner(loc, isHeadingClockwise(loc, next))
+                loc = next
             }
-            if (loc.argValue != firstCross) {
-                addCorner(loc, headingClockwise(loc.argValue, firstCross))
-            }
+            if (loc != firstCross) addCorner(loc, isHeadingClockwise(loc, firstCross))
         }
     }
 
-    fun execute(paths: Paths64, convexOnly: Boolean): Paths64 {
-        val result = Paths64()
-        if (rect.isEmpty()) {
-            return result
-        }
-        for (path in paths) {
-            if (path.size < 3) {
-                continue
-            }
-            pathBounds = getBounds(path)
-            if (!rect.intersects(pathBounds!!)) {
-                continue // the path must be completely outside fRect
-            } else if (rect.contains(pathBounds!!)) {
-                // the path must be completely inside rect_
-                result.add(path)
-                continue
-            }
-            executeInternal(path)
-            if (!convexOnly) {
-                checkEdges()
-                for (i in 0..3) {
-                    tidyEdgePair(i, edges[i * 2], edges[i * 2 + 1])
-                }
-            }
-            for (op in results) {
-                val tmp = getPath(op)
-                if (tmp.size > 0) {
-                    result.add(tmp)
-                }
-            }
+    internal fun isOn(pt: Point64) =
+        isInsideOrOn(pt) && (pt.x == rect.left || pt.x == rect.right || pt.y == rect.top || pt.y == rect.bottom)
 
-            // clean up after every loop
-            results.clear()
-            for (i in 0..7) {
-                edges[i].clear()
-            }
+    private fun isClockwise(prev: Location, curr: Location, prevPt: Point64, currPt: Point64): Boolean =
+        if (abs(prev.ordinal - curr.ordinal) == 2) {
+            crossProductSign(prevPt, midPoint, currPt) < 0
+        } else {
+            isHeadingClockwise(prev, curr)
         }
-        return result
-    }
 
+    /** Removes collinear points from the rings and lists the ring points on each side of the rectangle. */
     private fun checkEdges() {
         for (i in results.indices) {
-            var op: OutPt2? = results[i]
-            var op2: OutPt2? = op
-            if (op == null) {
-                continue
-            }
+            val start = removeCollinear(results[i] ?: continue)
+            results[i] = start
+            if (start == null) continue
+            var edgeSet1 = getEdgesForPt(start.prev.pt, rect)
+            var op: OutPt2 = start
             do {
-                if (crossProduct(op2!!.prev!!.pt, op2.pt, op2.next!!.pt) == 0.0) {
-                    if (op2 === op) {
-                        op2 = unlinkOpBack(op2)
-                        if (op2 == null) {
-                            break
-                        }
-                        op = op2.prev
-                    } else {
-                        op2 = unlinkOpBack(op2)
-                        if (op2 == null) {
-                            break
-                        }
-                    }
-                } else {
-                    op2 = op2.next
-                }
-            } while (op2 !== op)
-            if (op2 == null) {
-                results[i] = null
-                continue
-            }
-            results[i] = op2 // safety first
-
-            /* unsigned */
-            var edgeSet1 = getEdgesForPt(op!!.prev!!.pt, rect)
-            op2 = op
-            do {
-                /* unsigned */
-                val edgeSet2 = getEdgesForPt(op2!!.pt, rect)
-                if (edgeSet2 != 0 && op2.edge == null) {
-                    /* unsigned */
+                val edgeSet2 = getEdgesForPt(op.pt, rect)
+                if (edgeSet2 != 0 && op.edge == null) {
                     val combinedSet = edgeSet1 and edgeSet2
-                    for (j in 0..3) {
-                        if (combinedSet and (1 shl j) != 0) {
-                            if (isHeadingClockwise(op2.prev!!.pt, op2.pt, j)) {
-                                addToEdge(edges[j * 2], op2)
-                            } else {
-                                addToEdge(edges[j * 2 + 1], op2)
-                            }
-                        }
+                    for (j in 0 until 4) {
+                        if (combinedSet and (1 shl j) == 0) continue
+                        addToEdge(edges[if (isClockwiseAlongEdge(op.prev.pt, op.pt, j)) j * 2 else j * 2 + 1], op)
                     }
                 }
                 edgeSet1 = edgeSet2
-                op2 = op2.next
-            } while (op2 !== op)
+                op = op.next
+            } while (op !== start)
         }
     }
 
-    private fun tidyEdgePair(idx: Int, cw: MutableList<OutPt2?>, ccw: MutableList<OutPt2?>) {
-        if (ccw.isEmpty()) {
-            return
-        }
-        val isHorz = idx == 1 || idx == 3
-        val cwIsTowardLarger = idx == 1 || idx == 2
+    /** Returns a point of the ring, or null if nothing is left. */
+    private fun removeCollinear(start: OutPt2): OutPt2? {
+        var op = start
+        var op2 = start
+        do {
+            if (isCollinear(op2.prev.pt, op2.pt, op2.next.pt)) {
+                val isStart = op2 === op
+                op2 = op2.unlink()?.prev ?: return null
+                if (isStart) op = op2.prev
+            } else {
+                op2 = op2.next
+            }
+        } while (op2 !== op)
+        return op
+    }
+
+    /** Splits and rejoins rings where they run along the same side of the rectangle in opposite directions. */
+    private fun tidyEdge(index: Int, cw: MutableList<OutPt2?>, ccw: MutableList<OutPt2?>) {
+        if (ccw.isEmpty()) return
+        val isHorz = index == 1 || index == 3
+        val cwIsTowardLarger = index == 1 || index == 2
         var i = 0
         var j = 0
-        var p1: OutPt2?
-        var p2: OutPt2?
-        var p1a: OutPt2?
-        var p2a: OutPt2?
-        var op: OutPt2?
-        var op2: OutPt2?
         while (i < cw.size) {
-            p1 = cw[i]
-            if (p1 == null || p1.next === p1.prev) {
+            val cwOp = cw[i]
+            if (cwOp == null || cwOp.next === cwOp.prev) {
                 cw[i++] = null
                 j = 0
                 continue
             }
-
-            val jLim = ccw.size
-            while (j < jLim && (ccw[j] == null || ccw[j]!!.next === ccw[j]!!.prev)) {
-                ++j
-            }
-
-            if (j == jLim) {
-                ++i
+            while (j < ccw.size && ccw[j].let { it == null || it.next === it.prev }) j++
+            if (j == ccw.size) {
+                i++
                 j = 0
                 continue
             }
+            val ccwOp = ccw[j]!!
 
-            if (cwIsTowardLarger) {
-                // p1 >>>> p1a;
-                // p2 <<<< p2a;
-                p1 = cw[i]!!.prev
-                p1a = cw[i]
-                p2 = ccw[j]
-                p2a = ccw[j]!!.prev
+            // p1 >>>> p1a and p2 <<<< p2a, or the other way round
+            val p1 = if (cwIsTowardLarger) cwOp.prev else cwOp
+            val p1a = if (cwIsTowardLarger) cwOp else cwOp.prev
+            val p2 = if (cwIsTowardLarger) ccwOp else ccwOp.prev
+            val p2a = if (cwIsTowardLarger) ccwOp.prev else ccwOp
+            val overlap = if (isHorz) {
+                p1.pt.x < p2a.pt.x && p1a.pt.x > p2.pt.x
             } else {
-                // p1 <<<< p1a;
-                // p2 >>>> p2a;
-                p1 = cw[i]
-                p1a = cw[i]!!.prev
-                p2 = ccw[j]!!.prev
-                p2a = ccw[j]
+                p1.pt.y < p2a.pt.y && p1a.pt.y > p2.pt.y
             }
-
-            if (isHorz &&
-                !hasHorzOverlap(p1!!.pt, p1a!!.pt, p2!!.pt, p2a!!.pt) ||
-                !isHorz &&
-                !hasVertOverlap(
-                    p1!!.pt,
-                    p1a!!.pt,
-                    p2!!.pt,
-                    p2a!!.pt
-                )
-            ) {
-                ++j
+            if (!overlap) {
+                j++
                 continue
             }
 
             // to get here we're either splitting or rejoining
-            val isRejoining = cw[i]!!.ownerIdx != ccw[j]!!.ownerIdx
+            val isRejoining = cwOp.ownerIdx != ccwOp.ownerIdx
             if (isRejoining) {
-                results[p2!!.ownerIdx] = null
-                setNewOwner(p2, p1!!.ownerIdx)
+                results[p2.ownerIdx] = null
+                p2.setOwner(p1.ownerIdx)
             }
-
-            // do the split or re-join
             if (cwIsTowardLarger) {
                 // p1 >> | >> p1a;
                 // p2 << | << p2a;
-                p1!!.next = p2
-                p2!!.prev = p1
-                p1a!!.prev = p2a
-                p2a!!.next = p1a
+                p1.next = p2
+                p2.prev = p1
+                p1a.prev = p2a
+                p2a.next = p1a
             } else {
                 // p1 << | << p1a;
                 // p2 >> | >> p2a;
-                p1!!.prev = p2
-                p2!!.next = p1
-                p1a!!.next = p2a
-                p2a!!.prev = p1a
+                p1.prev = p2
+                p2.next = p1
+                p1a.next = p2a
+                p2a.prev = p1a
             }
-
             if (!isRejoining) {
-                val new_idx = results.size
                 results.add(p1a)
-                setNewOwner(p1a, new_idx)
+                p1a.setOwner(results.lastIndex)
             }
 
-            if (cwIsTowardLarger) {
-                op = p2
-                op2 = p1a
-            } else {
-                op = p1
-                op2 = p2a
-            }
-
+            val op = if (cwIsTowardLarger) p2 else p1
+            val op2 = if (cwIsTowardLarger) p1a else p2a
             results[op.ownerIdx] = op
             results[op2.ownerIdx] = op2
 
             // and now lots of work to get ready for the next loop
-            var opIsLarger: Boolean
-            var op2IsLarger: Boolean
-
-            if (isHorz) // X
-                {
-                    opIsLarger = op.pt.x > op.prev!!.pt.x
-                    op2IsLarger = op2.pt.x > op2.prev!!.pt.x
-                } else // Y
-                {
-                    opIsLarger = op.pt.y > op.prev!!.pt.y
-                    op2IsLarger = op2.pt.y > op2.prev!!.pt.y
-                }
-
-            if (op.next === op.prev || op.pt === op.prev!!.pt) {
-                if (op2IsLarger == cwIsTowardLarger) {
+            val opIsCw = isTowardLarger(op, isHorz) == cwIsTowardLarger
+            val op2IsCw = isTowardLarger(op2, isHorz) == cwIsTowardLarger
+            if (op.next === op.prev || op.pt == op.prev.pt) {
+                if (op2IsCw) {
                     cw[i] = op2
                     ccw[j++] = null
                 } else {
                     ccw[j] = op2
-                    cw.set(i++, null)
+                    cw[i++] = null
                 }
-            } else if (op2.next === op2.prev || op2.pt === op2.prev!!.pt) {
-                if (opIsLarger == cwIsTowardLarger) {
+            } else if (op2.next === op2.prev || op2.pt == op2.prev.pt) {
+                if (opIsCw) {
                     cw[i] = op
                     ccw[j++] = null
                 } else {
                     ccw[j] = op
-                    cw.set(i++, null)
+                    cw[i++] = null
                 }
-            } else if (opIsLarger == op2IsLarger) {
-                if (opIsLarger == cwIsTowardLarger) {
-                    cw[i] = op
-                    uncoupleEdge(op2)
-                    addToEdge(cw, op2)
-                    ccw[j++] = null
-                } else {
-                    cw.set(i++, null)
-                    ccw[j] = op2
-                    uncoupleEdge(op)
-                    addToEdge(ccw, op)
-                    j = 0
-                }
+            } else if (opIsCw && op2IsCw) {
+                cw[i] = op
+                uncoupleEdge(op2)
+                addToEdge(cw, op2)
+                ccw[j++] = null
+            } else if (!opIsCw && !op2IsCw) {
+                cw[i++] = null
+                ccw[j] = op2
+                uncoupleEdge(op)
+                addToEdge(ccw, op)
+                j = 0
             } else {
-                if (opIsLarger == cwIsTowardLarger) {
-                    cw[i] = op
-                } else {
-                    ccw[j] = op
-                }
-                if (op2IsLarger == cwIsTowardLarger) {
-                    cw[i] = op2
-                } else {
-                    ccw[j] = op2
-                }
+                cw[i] = if (opIsCw) op else op2
+                ccw[j] = if (opIsCw) op2 else op
             }
         }
     }
 
-    private fun getPath(op: OutPt2?): Path64 {
-        var op = op
-        val result = Path64()
-        if (op == null || op.prev === op.next) {
-            return result
-        }
-        var op2: OutPt2? = op.next
-        while (op2 != null && op2 !== op) {
-            if (crossProduct(op2.prev!!.pt, op2.pt, op2.next!!.pt) == 0.0) {
-                op = op2.prev
-                op2 = unlinkOp(op2)
+    private fun isTowardLarger(op: OutPt2, isHorz: Boolean) =
+        if (isHorz) op.pt.x > op.prev.pt.x else op.pt.y > op.prev.pt.y
+
+    /** Copies a ring without its collinear points, or returns null if nothing is left. */
+    private fun getPath(ring: OutPt2?): Path64? {
+        if (ring == null || ring.next === ring.prev) return null
+        var start: OutPt2 = ring
+        var op = start.next
+        while (op !== start) {
+            if (isCollinear(op.prev.pt, op.pt, op.next.pt)) {
+                start = op.prev
+                op = op.unlink() ?: return null
             } else {
-                op2 = op2.next
+                op = op.next
             }
         }
-        if (op2 == null) {
-            return Path64()
-        }
-        result.add(op!!.pt)
-        op2 = op.next
-        while (op2 !== op) {
-            result.add(op2!!.pt)
-            op2 = op2.next
-        }
+        val result = Path64()
+        do {
+            result.add(op.pt.clone())
+            op = op.next
+        } while (op !== start)
         return result
     }
 
-    companion object {
-        private fun path1ContainsPath2(path1: Path64, path2: Path64): Boolean {
-            // nb: occasionally, due to rounding, path1 may
-            // appear (momentarily) inside or outside path2.
+    private companion object {
+        fun path1ContainsPath2(path1: Path64, path2: Path64): Boolean {
             var ioCount = 0
+            // precondition: no (significant) overlap
             for (pt in path2) {
-                val pip = pointInPolygon(pt, path1)
-                when (pip) {
-                    PointInPolygonResult.IsInside -> ioCount--
+                when (pointInPolygon(pt, path1)) {
                     PointInPolygonResult.IsOutside -> ioCount++
-                    else -> {}
+                    PointInPolygonResult.IsInside -> ioCount--
+                    PointInPolygonResult.IsOn -> continue
                 }
-                if (abs(ioCount) > 1) {
-                    break
-                }
+                if (abs(ioCount) > 1) break
             }
             return ioCount <= 0
         }
 
-        private fun isClockwise(
-            prev: Location?,
-            curr: Location?,
-            prevPt: Point64,
-            currPt: Point64,
-            rectMidPoint: Point64
-        ): Boolean {
-            return if (areOpposites(prev, curr)) {
-                crossProduct(prevPt, rectMidPoint, currPt) < 0
-            } else {
-                headingClockwise(prev, curr)
+        /** Returns where segment p1-p2 meets segment p3-p4, or null if it doesn't or if they are collinear. */
+        fun getSegmentIntersection(p1: Point64, p2: Point64, p3: Point64, p4: Point64): Point64? {
+            val res1 = crossProductSign(p1, p3, p4)
+            val res2 = crossProductSign(p2, p3, p4)
+            if (res1 == 0) return if (res2 != 0 && isOnSegment(p1, p3, p4)) p1 else null
+            if (res2 == 0) return if (isOnSegment(p2, p3, p4)) p2 else null
+            if (res1 == res2) return null
+            val res3 = crossProductSign(p3, p1, p2)
+            val res4 = crossProductSign(p4, p1, p2)
+            if (res3 == 0) return if (isOnSegment(p3, p1, p2)) p3 else null
+            if (res4 == 0) return if (isOnSegment(p4, p1, p2)) p4 else null
+            if (res3 == res4) return null
+            // segments must intersect to get here
+            return getLineIntersectPt(p1, p2, p3, p4)
+        }
+
+        /** Whether [pt], which is on the line through a and b, lies between them. */
+        private fun isOnSegment(pt: Point64, a: Point64, b: Point64): Boolean =
+            pt == a || pt == b || if (a.y == b.y) pt.x > a.x == pt.x < b.x else pt.y > a.y == pt.y < b.y
+
+        fun getAdjacentLocation(loc: Location, isClockwise: Boolean): Location =
+            Location.entries[(loc.ordinal + if (isClockwise) 1 else 3) % 4]
+
+        fun isHeadingClockwise(prev: Location, curr: Location): Boolean = (prev.ordinal + 1) % 4 == curr.ordinal
+
+        fun startLocsAreClockwise(startLocs: List<Location>): Boolean {
+            var result = 0
+            for (i in 1 until startLocs.size) {
+                when (startLocs[i].ordinal - startLocs[i - 1].ordinal) {
+                    -1, 3 -> result--
+                    1, -3 -> result++
+                }
             }
+            return result > 0
         }
 
-        private fun areOpposites(prev: Location?, curr: Location?): Boolean {
-            return abs(prev!!.ordinal - curr!!.ordinal) == 2
+        /** The sides of the rectangle that the point is on, as bits in the order of [Location]. */
+        fun getEdgesForPt(pt: Point64, rect: Rect64): Int =
+            (
+                if (pt.x == rect.left) {
+                    1
+                } else if (pt.x == rect.right) {
+                    4
+                } else {
+                    0
+                }
+                ) +
+                (
+                    if (pt.y == rect.top) {
+                        2
+                    } else if (pt.y == rect.bottom) {
+                        8
+                    } else {
+                        0
+                    }
+                    )
+
+        fun isClockwiseAlongEdge(pt1: Point64, pt2: Point64, edgeIndex: Int): Boolean = when (edgeIndex) {
+            0 -> pt2.y < pt1.y
+            1 -> pt2.x > pt1.x
+            2 -> pt2.y > pt1.y
+            else -> pt2.x < pt1.x
         }
 
-        private fun headingClockwise(prev: Location?, curr: Location?): Boolean {
-            return (prev!!.ordinal + 1) % 4 == curr!!.ordinal
-        }
-
-        private fun getAdjacentLocation(loc: Location?, isClockwise: Boolean): Location {
-            val delta = if (isClockwise) 1 else 3
-            return Location.values()[(loc!!.ordinal + delta) % 4]
-        }
-
-        private fun unlinkOp(op: OutPt2): OutPt2? {
-            if (op.next === op) {
-                return null
-            }
-            op.prev!!.next = op.next
-            op.next!!.prev = op.prev
-            return op.next
-        }
-
-        private fun unlinkOpBack(op: OutPt2): OutPt2? {
-            if (op.next === op) {
-                return null
-            }
-            op.prev!!.next = op.next
-            op.next!!.prev = op.prev
-            return op.prev
-        }
-
-        private fun getEdgesForPt(pt: Point64, rec: Rect64): Int {
-            var result = 0 // unsigned
-            if (pt.x == rec.left) {
-                result = 1
-            } else if (pt.x == rec.right) {
-                result = 4
-            }
-            if (pt.y == rec.top) {
-                result += 2
-            } else if (pt.y == rec.bottom) {
-                result += 8
-            }
-            return result
-        }
-
-        private fun isHeadingClockwise(pt1: Point64, pt2: Point64, edgeIdx: Int): Boolean {
-            return when (edgeIdx) {
-                0 -> pt2.y < pt1.y
-                1 -> pt2.x > pt1.x
-                2 -> pt2.y > pt1.y
-                else -> pt2.x < pt1.x
-            }
-        }
-
-        private fun hasHorzOverlap(left1: Point64, right1: Point64, left2: Point64, right2: Point64): Boolean {
-            return left1.x < right2.x && right1.x > left2.x
-        }
-
-        private fun hasVertOverlap(top1: Point64, bottom1: Point64, top2: Point64, bottom2: Point64): Boolean {
-            return top1.y < bottom2.y && bottom1.y > top2.y
-        }
-
-        private fun addToEdge(edge: MutableList<OutPt2?>, op: OutPt2?) {
-            if (op!!.edge != null) {
-                return
-            }
+        fun addToEdge(edge: MutableList<OutPt2?>, op: OutPt2) {
+            if (op.edge != null) return
             op.edge = edge
             edge.add(op)
         }
 
-        private fun uncoupleEdge(op: OutPt2) {
-            if (op.edge == null) {
-                return
-            }
-            for (i in op.edge!!.indices) {
-                val op2: OutPt2? = op.edge!![i]
-                if (op2 === op) {
-                    op.edge!![i] = null
-                    break
-                }
-            }
+        fun uncoupleEdge(op: OutPt2) {
+            val edge = op.edge ?: return
+            val index = edge.indexOfFirst { it === op }
+            if (index >= 0) edge[index] = null
             op.edge = null
         }
+    }
+}
 
-        private fun setNewOwner(op: OutPt2, newIdx: Int) {
-            op.ownerIdx = newIdx
-            var op2 = op.next
-            while (op2 !== op) {
-                op2!!.ownerIdx = newIdx
-                op2 = op2.next
-            }
-        }
+/** A side of the rectangle, in clockwise order, or its inside. */
+internal enum class Location { LEFT, TOP, RIGHT, BOTTOM, INSIDE }
 
-        @JvmStatic
-        protected fun getLocation(rec: Rect64, pt: Point64, loc: OutObject<Location>): Boolean {
-            if (pt.x == rec.left && pt.y >= rec.top && pt.y <= rec.bottom) {
-                loc.argValue = Location.LEFT
-                return false // pt on rec
-            }
-            if (pt.x == rec.right && pt.y >= rec.top && pt.y <= rec.bottom) {
-                loc.argValue = Location.RIGHT
-                return false // pt on rec
-            }
-            if (pt.y == rec.top && pt.x >= rec.left && pt.x <= rec.right) {
-                loc.argValue = Location.TOP
-                return false // pt on rec
-            }
-            if (pt.y == rec.bottom && pt.x >= rec.left && pt.x <= rec.right) {
-                loc.argValue = Location.BOTTOM
-                return false // pt on rec
-            }
-            if (pt.x < rec.left) {
-                loc.argValue = Location.LEFT
-            } else if (pt.x > rec.right) {
-                loc.argValue = Location.RIGHT
-            } else if (pt.y < rec.top) {
-                loc.argValue = Location.TOP
-            } else if (pt.y > rec.bottom) {
-                loc.argValue = Location.BOTTOM
-            } else {
-                loc.argValue = Location.INSIDE
-            }
-            return true
-        }
+/** Where the point is. A point on the boundary belongs to that side. */
+internal fun getLocation(rect: Rect64, pt: Point64): Location {
+    val isBetweenTopAndBottom = pt.y >= rect.top && pt.y <= rect.bottom
+    return when {
+        pt.x == rect.left && isBetweenTopAndBottom -> LEFT
+        pt.x == rect.right && isBetweenTopAndBottom -> RIGHT
+        pt.y == rect.top && pt.x >= rect.left && pt.x <= rect.right -> TOP
+        pt.y == rect.bottom && pt.x >= rect.left && pt.x <= rect.right -> BOTTOM
+        pt.x < rect.left -> LEFT
+        pt.x > rect.right -> RIGHT
+        pt.y < rect.top -> TOP
+        pt.y > rect.bottom -> BOTTOM
+        else -> INSIDE
+    }
+}
 
-        @JvmStatic
-        protected fun getIntersection(
-            rectPath: Path64,
-            p: Point64,
-            p2: Point64?,
-            loc: RefObject<Location>, /* out */
-            ip: Point64?
-        ): Boolean {
-            /*
-             * Gets the pt of intersection between rectPath and segment(p, p2) that's
-             * closest to 'p'. When result == false, loc will remain unchanged.
-             */
-            when (loc.argValue) {
-                Location.LEFT -> if (segsIntersect(
-                        p,
-                        p2!!,
-                        rectPath[0],
-                        rectPath[3],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
-                } else if (p.y < rectPath[0].y &&
-                    segsIntersect(
-                        p,
-                        p2,
-                        rectPath[0],
-                        rectPath[1],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[1], ip!!)
-                    loc.argValue = Location.TOP
-                } else if (segsIntersect(p, p2, rectPath[2], rectPath[3], true)) {
-                    getIntersectPt(p, p2, rectPath[2], rectPath[3], ip!!)
-                    loc.argValue = Location.BOTTOM
-                } else {
-                    return false
-                }
+/** A point of a ring. */
+internal class OutPt2(val pt: Point64, var ownerIdx: Int) {
+    var next: OutPt2 = this
+    var prev: OutPt2 = this
+    var edge: MutableList<OutPt2?>? = null
 
-                Location.RIGHT -> if (segsIntersect(
-                        p,
-                        p2!!,
-                        rectPath[1],
-                        rectPath[2],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[1], rectPath[2], ip!!)
-                } else if (p.y < rectPath[0].y &&
-                    segsIntersect(
-                        p,
-                        p2,
-                        rectPath[0],
-                        rectPath[1],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[1], ip!!)
-                    loc.argValue = Location.TOP
-                } else if (segsIntersect(p, p2, rectPath[2], rectPath[3], true)) {
-                    getIntersectPt(p, p2, rectPath[2], rectPath[3], ip!!)
-                    loc.argValue = Location.BOTTOM
-                } else {
-                    return false
-                }
+    /** Returns the next point, or null if this was the last one. */
+    fun unlink(): OutPt2? {
+        if (next === this) return null
+        prev.next = next
+        next.prev = prev
+        return next
+    }
 
-                Location.TOP -> if (segsIntersect(
-                        p,
-                        p2!!,
-                        rectPath[0],
-                        rectPath[1],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[1], ip!!)
-                } else if (p.x < rectPath[0].x &&
-                    segsIntersect(
-                        p,
-                        p2,
-                        rectPath[0],
-                        rectPath[3],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
-                    loc.argValue = Location.LEFT
-                } else if (p.x > rectPath[1].x &&
-                    segsIntersect(
-                        p,
-                        p2,
-                        rectPath[1],
-                        rectPath[2],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[1], rectPath[2], ip!!)
-                    loc.argValue = Location.RIGHT
-                } else {
-                    return false
-                }
-
-                Location.BOTTOM -> if (segsIntersect(
-                        p,
-                        p2!!,
-                        rectPath[2],
-                        rectPath[3],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[2], rectPath[3], ip!!)
-                } else if (p.x < rectPath[3].x &&
-                    segsIntersect(
-                        p,
-                        p2,
-                        rectPath[0],
-                        rectPath[3],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
-                    loc.argValue = Location.LEFT
-                } else if (p.x > rectPath[2].x &&
-                    segsIntersect(
-                        p,
-                        p2,
-                        rectPath[1],
-                        rectPath[2],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[1], rectPath[2], ip!!)
-                    loc.argValue = Location.RIGHT
-                } else {
-                    return false
-                }
-
-                Location.INSIDE -> if (segsIntersect(
-                        p,
-                        p2!!,
-                        rectPath[0],
-                        rectPath[3],
-                        true
-                    )
-                ) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
-                    loc.argValue = Location.LEFT
-                } else if (segsIntersect(p, p2, rectPath[0], rectPath[1], true)) {
-                    getIntersectPt(p, p2, rectPath[0], rectPath[1], ip!!)
-                    loc.argValue = Location.TOP
-                } else if (segsIntersect(p, p2, rectPath[1], rectPath[2], true)) {
-                    getIntersectPt(p, p2, rectPath[1], rectPath[2], ip!!)
-                    loc.argValue = Location.RIGHT
-                } else if (segsIntersect(p, p2, rectPath[2], rectPath[3], true)) {
-                    getIntersectPt(p, p2, rectPath[2], rectPath[3], ip!!)
-                    loc.argValue = Location.BOTTOM
-                } else {
-                    return false
-                }
-
-                else -> {}
-            }
-            return true
-        }
+    fun setOwner(index: Int) {
+        var op = this
+        do {
+            op.ownerIdx = index
+            op = op.next
+        } while (op !== this)
     }
 }

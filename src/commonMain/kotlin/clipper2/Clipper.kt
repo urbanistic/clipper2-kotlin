@@ -14,9 +14,10 @@ import clipper2.offset.EndType
 import clipper2.offset.JoinType
 import clipper2.rectClip.RectClip
 import clipper2.rectClip.RectClipLines
+import kotlin.jvm.JvmOverloads
 import kotlin.math.PI
-import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -125,10 +126,6 @@ object Clipper {
         c.execute(clipType, fillRule, polytree)
     }
 
-    fun inflatePaths(paths: Paths64, delta: Double, joinType: JoinType, endType: EndType): Paths64 {
-        return inflatePaths(paths, delta, joinType, endType, 2.0)
-    }
-
     /**
      * These functions encapsulate [ClipperOffset], the class that performs
      * both polygon and open path offsetting.
@@ -146,7 +143,11 @@ object Clipper {
      *
      *
      * With open paths (polylines), including [EndType.Joined], delta
-     * specifies the width of the inflated line.
+     * moves the outline to each side, so the line gets twice as wide.
+     *
+     *
+     * Outer polygons of the solution are always positively oriented and holes negatively, whatever the orientation of
+     * the input. The solution is empty when it exceeds the coordinate range.
      *
      *
      * Caution: Offsetting self-intersecting polygons may produce unexpected
@@ -160,8 +161,7 @@ object Clipper {
      *
      *
      * With open paths (polylines), including EndType.Join,
-     * `delta` specifies the width of the inflated
-     * line.
+     * `delta` is the distance to each side.
      * @param joinType
      * @param endType
      * @param miterLimit sets the maximum distance in multiples of delta that
@@ -176,40 +176,45 @@ object Clipper {
      * mitering was unrestricted (ie without any squaring), then
      * offsets at very acute angles would generate unacceptably
      * long 'spikes'.
+     * @param arcTolerance the maximum distance of flattened arcs from true ones, for [JoinType.Round] and
+     * [EndType.Round]. The default of 0 scales with delta (delta / 500).
      * @return
      */
-    fun inflatePaths(paths: Paths64, delta: Double, joinType: JoinType, endType: EndType, miterLimit: Double): Paths64 {
-        val co = ClipperOffset(miterLimit)
+    @JvmOverloads
+    fun inflatePaths(
+        paths: Paths64,
+        delta: Double,
+        joinType: JoinType,
+        endType: EndType,
+        miterLimit: Double = 2.0,
+        arcTolerance: Double = 0.0
+    ): Paths64 {
+        val co = ClipperOffset(miterLimit, arcTolerance)
         co.addPaths(paths, joinType, endType)
         val solution = Paths64()
         co.execute(delta, solution)
         return solution
     }
 
-    fun inflatePaths(paths: PathsD, delta: Double, joinType: JoinType, endType: EndType): PathsD {
-        return inflatePaths(paths, delta, joinType, endType, 2.0, 2)
-    }
-
-    fun inflatePaths(paths: PathsD, delta: Double, joinType: JoinType, endType: EndType, miterLimit: Double): PathsD {
-        return inflatePaths(paths, delta, joinType, endType, miterLimit, 2)
-    }
-
+    @JvmOverloads
     fun inflatePaths(
         paths: PathsD,
         delta: Double,
         joinType: JoinType,
         endType: EndType,
-        miterLimit: Double,
-        precision: Int
+        miterLimit: Double = 2.0,
+        precision: Int = 2,
+        arcTolerance: Double = 0.0
     ): PathsD {
         InternalClipper.checkPrecision(precision)
         val scale: Double = 10.0.pow(precision.toDouble())
-        val tmp = scalePaths64(paths, scale)
-        val co = ClipperOffset(miterLimit)
-        co.addPaths(tmp, joinType, endType)
-        co.execute(delta * scale, tmp) // reuse 'tmp' to receive (scaled) solution
-        return scalePathsD(tmp, 1 / scale)
+        val solution = inflatePaths(
+            scalePaths64(paths, scale), delta * scale, joinType, endType, miterLimit, arcTolerance * scale
+        )
+        return scalePathsD(solution, 1 / scale)
     }
+
+    // convexOnly has no effect any more, see RectClip.execute
 
     fun executeRectClip(rect: Rect64, paths: Paths64, convexOnly: Boolean = false): Paths64 {
         if (rect.isEmpty() || paths.size == 0) {
@@ -432,8 +437,8 @@ object Clipper {
 
     fun scalePoint64(pt: Point64, scale: Double): Point64 {
         val result = Point64()
-        result.x = (pt.x * scale).toLong()
-        result.y = (pt.y * scale).toLong()
+        result.x = InternalClipper.roundHalfAway(pt.x * scale)
+        result.y = InternalClipper.roundHalfAway(pt.y * scale)
         return result
     }
 
@@ -444,13 +449,11 @@ object Clipper {
         return result
     }
 
+    /** Scales and rounds the rectangle, and limits it to the coordinate range. */
     fun scaleRect(rec: RectD, scale: Double): Rect64 {
-        return Rect64(
-            (rec.left * scale).toLong(),
-            (rec.top * scale).toLong(),
-            (rec.right * scale).toLong(),
-            (rec.bottom * scale).toLong()
-        )
+        fun scaled(value: Double) =
+            InternalClipper.roundHalfAway(value * scale).coerceIn(InternalClipper.MIN_COORD, InternalClipper.MAX_COORD)
+        return Rect64(scaled(rec.left), scaled(rec.top), scaled(rec.right), scaled(rec.bottom))
     }
 
     private fun scalePath(path: Path64, scale: Double): Path64 {
@@ -498,13 +501,8 @@ object Clipper {
     }
 
     // Unlike ScalePath, both ScalePath64 & ScalePathD also involve type conversion
-    fun scalePath64(path: PathD, scale: Double): Path64 {
-        val res = Path64() // path.size
-        for (pt in path) {
-            res.add(Point64(pt, scale))
-        }
-        return res
-    }
+    /** Throws an [IllegalArgumentException] if a scaled coordinate exceeds the permitted range (±2^61) or is NaN. */
+    fun scalePath64(path: PathD, scale: Double): Path64 = InternalClipper.scaleToInt64(path, scale)
 
     fun scalePaths64(paths: PathsD, scale: Double): Paths64 {
         val res = Paths64() // paths.size
@@ -712,6 +710,7 @@ object Clipper {
         return value * value
     }
 
+    /** Overflows for distances above about 3e9. [distance] doesn't. */
     fun distanceSqr(pt1: Point64, pt2: Point64): Long {
         return sqr(pt1.x - pt2.x) + sqr(pt1.y - pt2.y)
     }
@@ -721,7 +720,7 @@ object Clipper {
     }
 
     fun distance(pt1: Point64, pt2: Point64): Double {
-        return sqrt(distanceSqr(pt1, pt2).toDouble())
+        return sqrt(sqr((pt1.x - pt2.x).toDouble()) + sqr((pt1.y - pt2.y).toDouble()))
     }
 
     fun distance(pt1: PointD, pt2: PointD): Double {
@@ -746,8 +745,11 @@ object Clipper {
                 result.add(lastPt)
             }
         }
-        if (isClosedPath && pointsNearEqual(lastPt, result[0], minEdgeLenSqrd)) {
-            result.removeAt(result.size - 1)
+        while (isClosedPath &&
+            result.size > 1 &&
+            pointsNearEqual(result[result.lastIndex], result[0], minEdgeLenSqrd)
+        ) {
+            result.removeAt(result.lastIndex)
         }
         return result
     }
@@ -766,8 +768,8 @@ object Clipper {
                 result.add(lastPt)
             }
         }
-        if (isClosedPath && result[0] == lastPt) {
-            result.removeAt(result.size - 1)
+        while (isClosedPath && result.size > 1 && result[result.lastIndex] == result[0]) {
+            result.removeAt(result.lastIndex)
         }
         return result
     }
@@ -820,30 +822,40 @@ object Clipper {
     }
 
     fun rdp(path: Path64, begin: Int, end: Int, epsSqrd: Double, flags: MutableList<Boolean>) {
-        var end = end
-        var idx = 0
-        var maxD = 0.0
-        while (end > begin && path[begin] == path[end]) {
-            flags[end--] = false
+        rdp(begin, end, epsSqrd, flags, { i, k -> path[i] == path[k] }) { i, a, b ->
+            perpendicDistFromLineSqrd(path[i], path[a], path[b])
         }
-        for (i in begin + 1 until end) {
-            // PerpendicDistFromLineSqrd - avoids expensive Sqrt()
-            val d = perpendicDistFromLineSqrd(path[i], path[begin], path[end])
-            if (d <= maxD) {
-                continue
+    }
+
+    /** Sets [flags] for the vertices to keep between [begin] and [end]. */
+    private inline fun rdp(
+        begin: Int,
+        end: Int,
+        epsSqrd: Double,
+        flags: MutableList<Boolean>,
+        isEqual: (Int, Int) -> Boolean,
+        distanceSqrd: (Int, Int, Int) -> Double
+    ) {
+        // A split can peel off a single point, so the ranges wait in a list instead of recursing.
+        val waiting = mutableListOf(begin to end)
+        while (waiting.isNotEmpty()) {
+            val (first, rangeEnd) = waiting.removeAt(waiting.lastIndex)
+            var last = rangeEnd
+            while (last > first && isEqual(first, last)) flags[last--] = false
+            var idx = -1
+            var maxD = 0.0
+            for (i in first + 1 until last) {
+                // squared, which avoids an expensive sqrt
+                val d = distanceSqrd(i, first, last)
+                if (d <= maxD) continue
+                maxD = d
+                idx = i
             }
-            maxD = d
-            idx = i
-        }
-        if (maxD <= epsSqrd) {
-            return
-        }
-        flags[idx] = true
-        if (idx > begin + 1) {
-            rdp(path, begin, idx, epsSqrd, flags)
-        }
-        if (idx < end - 1) {
-            rdp(path, idx, end, epsSqrd, flags)
+            // a range with no point off its line ends here whatever the tolerance, which may be NaN or negative
+            if (idx < 0 || maxD <= epsSqrd) continue
+            flags[idx] = true
+            if (idx < last - 1) waiting.add(idx to last)
+            if (idx > first + 1) waiting.add(first to idx)
         }
     }
 
@@ -912,30 +924,8 @@ object Clipper {
     }
 
     fun rdp(path: PathD, begin: Int, end: Int, epsSqrd: Double, flags: MutableList<Boolean>) {
-        var end = end
-        var idx = 0
-        var maxD = 0.0
-        while (end > begin && path[begin] == path[end]) {
-            flags[end--] = false
-        }
-        for (i in begin + 1 until end) {
-            // PerpendicDistFromLineSqrd - avoids expensive Sqrt()
-            val d = perpendicDistFromLineSqrd(path[i], path[begin], path[end])
-            if (d <= maxD) {
-                continue
-            }
-            maxD = d
-            idx = i
-        }
-        if (maxD <= epsSqrd) {
-            return
-        }
-        flags[idx] = true
-        if (idx > begin + 1) {
-            rdp(path, begin, idx, epsSqrd, flags)
-        }
-        if (idx < end - 1) {
-            rdp(path, idx, end, epsSqrd, flags)
+        rdp(begin, end, epsSqrd, flags, { i, k -> path[i] == path[k] }) { i, a, b ->
+            perpendicDistFromLineSqrd(path[i], path[a], path[b])
         }
     }
 
@@ -1001,75 +991,68 @@ object Clipper {
         return current
     }
 
+    /**
+     * Removes vertices that are less than [epsilon] away from the line through their neighbours, the closest first. It is
+     * better than [ramerDouglasPeucker] for most purposes, and doesn't depend on where a closed path starts.
+     *
+     * @param isClosedPath false by default, so the ends are kept. Set it for polygons.
+     */
     fun simplifyPath(path: Path64, epsilon: Double, isClosedPath: Boolean = false): Path64 {
-        val len = path.size
-        val high = len - 1
-        val epsSqr = sqr(epsilon)
-        if (len < 4) {
-            return path
+        if (path.size < 4) return path
+        val isRemoved = findInsignificant(path.size, sqr(epsilon), isClosedPath) { i, a, b ->
+            perpendicDistFromLineSqrd(path[i], path[a], path[b])
         }
-        val flags = BooleanArray(len)
-        val dsq = DoubleArray(len)
-        var prev = high
-        var curr = 0
-        var start: Int
-        var next: Int
-        var prior2: Int
-        var next2: Int
-
-        if (isClosedPath) {
-            dsq[0] = perpendicDistFromLineSqrd(path[0], path[high], path[1])
-            dsq[high] = perpendicDistFromLineSqrd(path[high], path[0], path[high - 1])
-        } else {
-            dsq[0] = Double.MAX_VALUE
-            dsq[high] = Double.MAX_VALUE
-        }
-
-        for (i in 1 until high) {
-            dsq[i] = perpendicDistFromLineSqrd(path[i], path[i - 1], path[i + 1])
-        }
-        while (true) {
-            if (dsq[curr] > epsSqr) {
-                start = curr
-                do {
-                    curr = getNext(curr, high, /* ref */flags)
-                } while (curr != start && dsq[curr] > epsSqr)
-                if (curr == start) {
-                    break
-                }
-            }
-            prev = getPrior(curr, high, /* ref */flags)
-            next = getNext(curr, high, /* ref */flags)
-            if (next == prev) {
-                break
-            }
-            if (dsq[next] < dsq[curr]) {
-                flags[next] = true
-                next = getNext(next, high, /* ref */flags)
-                next2 = getNext(next, high, /* ref */flags)
-                dsq[curr] = perpendicDistFromLineSqrd(path[curr], path[prev], path[next])
-                if (next != high || isClosedPath) {
-                    dsq[next] = perpendicDistFromLineSqrd(path[next], path[curr], path[next2])
-                }
-                curr = next
-            } else {
-                flags[curr] = true
-                curr = next
-                next = getNext(next, high, /* ref */flags)
-                prior2 = getPrior(prev, high, /* ref */flags)
-                dsq[curr] = perpendicDistFromLineSqrd(path[curr], path[prev], path[next])
-                if (prev != 0 || isClosedPath) {
-                    dsq[prev] = perpendicDistFromLineSqrd(path[prev], path[prior2], path[curr])
-                }
-            }
-        }
-        val result = Path64() // len
-        for (i in 0 until len) {
-            if (!flags[i]) {
-                result.add(path[i])
-            }
-        }
+        val result = Path64()
+        for (i in path.indices) if (!isRemoved[i]) result.add(path[i])
         return result
+    }
+
+    private inline fun findInsignificant(
+        size: Int,
+        epsSqr: Double,
+        isClosed: Boolean,
+        distanceSqrd: (Int, Int, Int) -> Double
+    ): BooleanArray {
+        val high = size - 1
+        val flags = BooleanArray(size)
+        val distSqr = DoubleArray(size) { i ->
+            if (!isClosed && (i == 0 || i == high)) {
+                Double.MAX_VALUE
+            } else {
+                distanceSqrd(i, if (i == 0) high else i - 1, if (i == high) 0 else i + 1)
+            }
+        }
+        var curr = 0
+        while (true) {
+            if (distSqr[curr] > epsSqr) {
+                val start = curr
+                do {
+                    curr = getNext(curr, high, flags)
+                } while (curr != start && distSqr[curr] > epsSqr)
+                if (curr == start) break
+            }
+            var prior = getPrior(curr, high, flags)
+            var next = getNext(curr, high, flags)
+            if (next == prior) break
+
+            // remove the one with the smaller of adjacent distances
+            val prior2: Int
+            if (distSqr[next] < distSqr[curr]) {
+                prior2 = prior
+                prior = curr
+                curr = next
+                next = getNext(next, high, flags)
+            } else {
+                prior2 = getPrior(prior, high, flags)
+            }
+            flags[curr] = true
+            curr = next
+            next = getNext(next, high, flags)
+
+            if (isClosed || (curr != high && curr != 0)) distSqr[curr] = distanceSqrd(curr, prior, next)
+            if (isClosed || (prior != 0 && prior != high)) distSqr[prior] = distanceSqrd(prior, prior2, curr)
+        }
+        return flags
     }
 
     fun simplifyPaths(paths: Paths64, epsilon: Double, isClosedPath: Boolean = false): Paths64 {
@@ -1080,72 +1063,19 @@ object Clipper {
         return result
     }
 
+    /**
+     * Removes vertices that are less than [epsilon] away from the line through their neighbours, the closest first. It is
+     * better than [ramerDouglasPeucker] for most purposes, and doesn't depend on where a closed path starts.
+     *
+     * @param isOpenPath false by default, unlike for [Path64], so the path is taken as a polygon.
+     */
     fun simplifyPath(path: PathD, epsilon: Double, isOpenPath: Boolean = false): PathD {
-        val len = path.size
-        val high = len - 1
-        val epsSqr = sqr(epsilon)
-        if (len < 4) {
-            return path
+        if (path.size < 4) return path
+        val isRemoved = findInsignificant(path.size, sqr(epsilon), !isOpenPath) { i, a, b ->
+            perpendicDistFromLineSqrd(path[i], path[a], path[b])
         }
-        val flags = BooleanArray(len)
-        val dsq = DoubleArray(len)
-        var prev = high
-        var curr = 0
-        var start: Int
-        var next: Int
-        var prior2: Int
-        var next2: Int
-        if (isOpenPath) {
-            dsq[0] = Double.MAX_VALUE
-            dsq[high] = Double.MAX_VALUE
-        } else {
-            dsq[0] = perpendicDistFromLineSqrd(path[0], path[high], path[1])
-            dsq[high] = perpendicDistFromLineSqrd(path[high], path[0], path[high - 1])
-        }
-        for (i in 1 until high) {
-            dsq[i] = perpendicDistFromLineSqrd(path[i], path[i - 1], path[i + 1])
-        }
-        while (true) {
-            if (dsq[curr] > epsSqr) {
-                start = curr
-                do {
-                    curr = getNext(curr, high, /* ref */flags)
-                } while (curr != start && dsq[curr] > epsSqr)
-                if (curr == start) {
-                    break
-                }
-            }
-            prev = getPrior(curr, high, /* ref */flags)
-            next = getNext(curr, high, /* ref */flags)
-            if (next == prev) {
-                break
-            }
-            if (dsq[next] < dsq[curr]) {
-                flags[next] = true
-                next = getNext(next, high, /* ref */flags)
-                next2 = getNext(next, high, /* ref */flags)
-                dsq[curr] = perpendicDistFromLineSqrd(path[curr], path[prev], path[next])
-                if (next != high || !isOpenPath) {
-                    dsq[next] = perpendicDistFromLineSqrd(path[next], path[curr], path[next2])
-                }
-                curr = next
-            } else {
-                flags[curr] = true
-                curr = next
-                next = getNext(next, high, /* ref */flags)
-                prior2 = getPrior(prev, high, /* ref */flags)
-                dsq[curr] = perpendicDistFromLineSqrd(path[curr], path[prev], path[next])
-                if (prev != 0 || !isOpenPath) {
-                    dsq[prev] = perpendicDistFromLineSqrd(path[prev], path[prior2], path[curr])
-                }
-            }
-        }
-        val result = PathD() // len
-        for (i in 0 until len) {
-            if (!flags[i]) {
-                result.add(path[i])
-            }
-        }
+        val result = PathD()
+        for (i in path.indices) if (!isRemoved[i]) result.add(path[i])
         return result
     }
 
@@ -1249,58 +1179,59 @@ object Clipper {
         return InternalClipper.pointInPolygon(p, path)
     }
 
+    /**
+     * Returns an ellipse, or a circle if [radiusY] isn't positive. By default, it has enough [steps] to be accurate to half
+     * a unit. Returns an empty path if that is more than an Int holds, if a radius isn't finite or [radiusX] isn't
+     * positive, or if the ellipse exceeds the coordinate range.
+     */
     fun ellipse(center: Point64, radiusX: Double, radiusY: Double = 0.0, steps: Int = 0): Path64 {
-        var radiusY = radiusY
-        var steps = steps
-        if (radiusX <= 0) {
-            return Path64()
+        val result = Path64()
+        val isComplete = ellipsePoints(center.x.toDouble(), center.y.toDouble(), radiusX, radiusY, steps) { x, y ->
+            val pt = Point64(x, y)
+            result.add(pt)
+            pt.x in InternalClipper.MIN_COORD..InternalClipper.MAX_COORD &&
+                pt.y in InternalClipper.MIN_COORD..InternalClipper.MAX_COORD
         }
-        if (radiusY <= 0) {
-            radiusY = radiusX
-        }
-        if (steps <= 2) {
-            steps = ceil(PI * sqrt((radiusX + radiusY) / 2)).toInt()
-        }
-        val si: Double = sin(2 * PI / steps)
-        val co: Double = cos(2 * PI / steps)
-        var dx = co
-        var dy = si
-        val result = Path64() // steps
-        result.add(Point64(center.x + radiusX, center.y.toDouble()))
-        for (i in 1 until steps) {
-            result.add(Point64(center.x + radiusX * dx, center.y + radiusY * dy))
-            val x = dx * co - dy * si
-            dy = dy * co + dx * si
-            dx = x
-        }
+        return if (isComplete) result else Path64()
+    }
+
+    /** As for [Path64], without a coordinate range. */
+    fun ellipse(center: PointD, radiusX: Double, radiusY: Double = 0.0, steps: Int = 0): PathD {
+        val result = PathD()
+        ellipsePoints(center.x, center.y, radiusX, radiusY, steps) { x, y -> result.add(PointD(x, y)) }
         return result
     }
 
-    fun ellipse(center: PointD, radiusX: Double, radiusY: Double = 0.0, steps: Int = 0): PathD {
-        var radiusY = radiusY
-        var steps = steps
-        if (radiusX <= 0) {
-            return PathD()
+    /** Calls [add] for every point until it returns false. Returns whether the ellipse is complete. */
+    private inline fun ellipsePoints(
+        centerX: Double,
+        centerY: Double,
+        radiusX: Double,
+        radiusY: Double,
+        steps: Int,
+        add: (Double, Double) -> Boolean
+    ): Boolean {
+        val ry = if (radiusY <= 0) radiusX else radiusY
+        if (!(radiusX > 0 && radiusX.isFinite() && ry.isFinite())) return true
+        var count = steps
+        if (count <= 2) {
+            val needed = PI * sqrt((radiusX + ry) / 2)
+            if (!(needed < Int.MAX_VALUE + 1.0)) return true
+            // one step keeps a tiny radius's single point without dividing by zero
+            count = max(1, needed.toInt())
         }
-        if (radiusY <= 0) {
-            radiusY = radiusX
-        }
-        if (steps <= 2) {
-            steps = ceil(PI * sqrt((radiusX + radiusY) / 2)).toInt()
-        }
-        val si: Double = sin(2 * PI / steps)
-        val co: Double = cos(2 * PI / steps)
+        val si = sin(2 * PI / count)
+        val co = cos(2 * PI / count)
         var dx = co
         var dy = si
-        val result = PathD() // steps
-        result.add(PointD(center.x + radiusX, center.y))
-        for (i in 1 until steps) {
-            result.add(PointD(center.x + radiusX * dx, center.y + radiusY * dy))
+        if (!add(centerX + radiusX, centerY)) return false
+        for (i in 1 until count) {
+            if (!add(centerX + radiusX * dx, centerY + ry * dy)) return false
             val x = dx * co - dy * si
             dy = dy * co + dx * si
             dx = x
         }
-        return result
+        return true
     }
 
     private fun showPolyPathStructure(pp: PolyPath64, level: Int) {

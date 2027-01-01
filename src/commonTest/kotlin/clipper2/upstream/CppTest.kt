@@ -18,7 +18,6 @@ import clipper2.offset.JoinType
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -199,13 +198,13 @@ class CppTest {
     }
 
     @Test
-    fun simplifyPath() = failsUntilStep(5) {
+    fun simplifyPath() {
         val path = makePath(0, 0, 1, 1, 0, 20, 0, 21, 1, 40, 0, 41, 0, 60, 0, 61, 0, 80, 1, 81, 0, 100)
         assertEquals(makePath(0, 0, 0, 100), Clipper.simplifyPath(path, 2.0, isClosedPath = false))
     }
 
     @Test
-    fun rectClipOrientation() = failsUntilStep(5) {
+    fun rectClipOrientation() {
         // #864
         val subject = makePath(375, 1680, 1915, 4716, 5943, 586, 3987, 152)
         val solution = Clipper.executeRectClip(Rect64(1222, 1323, 3247, 3348), pathsOf(subject))
@@ -754,12 +753,6 @@ class CppTest {
         assertTrue(tree.count == 1 && tree[0].count == 1, tree.toString())
     }
 
-    /*
-     * These recurse too deeply at the moment; C++ runs the last four on a stack of 64 KB. An overflow of the stack
-     * ends the whole process on native, so they are ignored until steps 4 and 5 replace the recursion.
-     */
-
-    @Ignore
     @Test
     fun ramerDouglasPeuckerNaNTolerance() {
         // a NaN tolerance never accepts a range, so the range holding the collinear point has to end by itself
@@ -776,7 +769,6 @@ class CppTest {
         assertEquals(40000, tree.area())
     }
 
-    @Ignore
     @Test
     fun deepRamerDouglasPeucker() {
         // every chord from the last kept point leaves the next point farthest, so each split peels off one point

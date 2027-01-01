@@ -5,6 +5,7 @@
 // its length and its FNV-1a hash, since its paths are in the same case already.
 
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -237,6 +238,64 @@ static void PutOffset(Output& out, const std::string& title, const std::vector<O
   out.Put("tree", TreeText(tree));
 }
 
+// A square or, for the spatial indexes, a polygon of many points, all nested around a few centres in either orientation.
+static Path64 NestedPath()
+{
+  const int64_t x = Rnd(0, 2) * 300, y = Rnd(0, 1) * 300, r = Rnd(1, 14) * 10;
+  Path64 path = { Point64(x - r, y - r), Point64(x + r, y - r), Point64(x + r, y + r), Point64(x - r, y + r) };
+  if (Rnd(0, 7) == 0) path = Ellipse(Point64(x, y), static_cast<double>(r), static_cast<double>(r), 70);
+  if (Rnd(0, 1)) std::reverse(path.begin(), path.end());
+  return path;
+}
+
+static void OptionOffsets(Output& out)
+{
+  engine.seed(7);
+  for (int i = 0; i < 160; ++i)
+  {
+    const bool atLimit = i % 8 == 7, many = i % 20 == 3, callback = i % 5 == 4;
+    const bool nonNegative = i % 3 == 1 && !atLimit, clamp = i % 16 == 15;
+    const double size = atLimit ? std::ldexp(1.0, 57) : 1.0;
+    const double delta = static_cast<double>(Rnd(-60, 120)) / 4 * size, arcTolerance = Rnd(0, 1) ? 0.5 * size : 0.0;
+    out.Case(atLimit ? "limit" : many ? "many" : "nested");
+    out.Put("delta", Text(delta));
+    out.Put("miterLimit", "2");
+    out.Put("arcTolerance", Text(arcTolerance));
+    out.Put("preserveCollinear", "false");
+    out.Put("reverseSolution", "false");
+    out.Put("nonNegativeInput", nonNegative ? "true" : "false");
+    out.Put("clampToRange", clamp ? "true" : "false");
+    out.Put("callback", callback ? "true" : "false");
+    ClipperOffset co(2, arcTolerance);
+    co.NonNegativeInput(nonNegative);
+    co.ClampToRange(clamp);
+    if (callback)
+      co.SetDeltaCallback([delta](const Path64& path, const PathD&, size_t curr, size_t prev)
+        { return delta * (static_cast<double>(curr * 2 % path.size()) + static_cast<double>(prev % 2)) / 4; });
+    const int64_t groups = Rnd(1, 3);
+    for (int64_t k = 0; k < groups; ++k)
+    {
+      Paths64 paths(static_cast<size_t>(many ? Rnd(10, 30) : Rnd(1, 5)));
+      for (auto& path : paths) path = atLimit ? families.back().path() : NestedPath();
+      // only round polygons can have crossings with the option
+      int join = nonNegative ? 2 : static_cast<int>(Rnd(0, 3));
+      int end = nonNegative || Rnd(0, 3) ? 0 : static_cast<int>(Rnd(1, 4));
+      // The last digit of a sine depends on the platform. That shows when an arc's radius is near 2^60.
+      if (atLimit && join == 2) join = 1;
+      if (atLimit && end == 4) end = 3;
+      co.AddPaths(paths, static_cast<JoinType>(join), static_cast<EndType>(end));
+      out.Put("group" + std::to_string(k), std::string(joinNames[join]) + " " + endNames[end] + " " + Text(paths));
+    }
+    Paths64 solution;
+    PolyTree64 tree;
+    co.Execute(delta, solution);
+    out.Put("errorCode", std::to_string(co.ErrorCode()));
+    co.Execute(delta, tree);
+    out.Put("solution", Text(solution));
+    out.Put("tree", Shorten(TreeText(tree)));
+  }
+}
+
 static void Offsets(const std::string& dir)
 {
   Output out(dir + "/offset.txt");
@@ -276,6 +335,7 @@ static void Offsets(const std::string& dir)
         { { RandomPaths(family, 1, 3), join, end } }, delta, 2, size / 50, false, false);
     }
   }
+  OptionOffsets(out);
 }
 
 static void RectClips(const std::string& dir)

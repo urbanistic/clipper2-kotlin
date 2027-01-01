@@ -88,6 +88,14 @@ class Rect64(var left: Long, var top: Long, var right: Long, var bottom: Long) {
     }
 
     companion object {
+        /** The smallest rectangle around both. An invalid one (see [Clipper.InvalidRect64]) doesn't count. */
+        fun opAdd(lhs: Rect64, rhs: Rect64): Rect64 = lhs.clone().apply {
+            left = min(left, rhs.left)
+            top = min(top, rhs.top)
+            right = max(right, rhs.right)
+            bottom = max(bottom, rhs.bottom)
+        }
+
         private const val InvalidRect = "Invalid Rect64 assignment"
     }
 }

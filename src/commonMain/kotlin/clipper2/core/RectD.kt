@@ -66,8 +66,8 @@ class RectD(var left: Double, var top: Double, var right: Double, var bottom: Do
     }
 
     fun intersects(rec: RectD): Boolean {
-        return max(left, rec.left) < min(right, rec.right) &&
-            max(top, rec.top) < min(bottom, rec.bottom)
+        return max(left, rec.left) <= min(right, rec.right) &&
+            max(top, rec.top) <= min(bottom, rec.bottom)
     }
 
     fun asPath(): PathD {
@@ -89,6 +89,14 @@ class RectD(var left: Double, var top: Double, var right: Double, var bottom: Do
     }
 
     companion object {
+        /** The smallest rectangle around both. An invalid one (see [Clipper.InvalidRectD]) doesn't count. */
+        fun opAdd(lhs: RectD, rhs: RectD): RectD = lhs.clone().apply {
+            left = min(left, rhs.left)
+            top = min(top, rhs.top)
+            right = max(right, rhs.right)
+            bottom = max(bottom, rhs.bottom)
+        }
+
         private const val InvalidRect = "Invalid RectD assignment"
     }
 }
