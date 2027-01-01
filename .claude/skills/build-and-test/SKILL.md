@@ -48,8 +48,8 @@ the seeds. Put the output in `resources/reference`, run `jvmTest --tests '*Refer
 
 ## Known differences
 
-Nothing is listed at the moment. During an upstream update, tests record what is still wrong. They fail for a new difference and also when an old one
-is gone, so that the records never become stale.
+Nothing is listed at the moment. During an upstream update, tests record what is still wrong. They fail for a new
+difference and also when an old one is gone, so that the records never become stale.
 
 - **`ReferenceTest` fails**: first check that the new differences are intended. Then run
   `python tools/update-known-differences.py` after a `jvmTest`, and review the diff. Cases should only disappear.
@@ -59,4 +59,10 @@ is gone, so that the records never become stale.
 ## Measuring speed
 
 Print the best of several runs plus a checksum of the result, and compare before and after on JVM and JS. Random
-triangles in a large square stress the scanlines. Don't commit the benchmark as a test.
+triangles in a large square stress the scanlines. Don't commit the benchmark as a test. Native tests are debug builds, so
+measure native with a release executable. In JS, avoid `Long` in hot loops: every operation allocates a BigInt.
+
+## CI
+
+`.github/workflows/check.yml` runs `check` on Windows and Linux for every push and pull request. Linux skips
+`checkKotlinAbi`, because the dump in `api/` names the native target of Windows.
