@@ -11,6 +11,7 @@ import clipper2.core.InternalClipper.dotProduct
 import clipper2.core.InternalClipper.getClosestPtOnSegment
 import clipper2.core.InternalClipper.getLineIntersectPt
 import clipper2.core.InternalClipper.isCollinear
+import clipper2.core.InternalClipper.rint
 import clipper2.core.InternalClipper.roundHalfEven
 import clipper2.core.InternalClipper.segsIntersect
 import clipper2.core.Path64
@@ -38,6 +39,9 @@ abstract class ClipperBase internal constructor() {
 
     /** Scanbeams at or below this y lie within 2^50 of every edge's bottom, where topX stays within the edge. */
     private var deepY = 0L
+
+    /** [Active.isSmall] for all edges so far. */
+    private var isSmall = true
 
     /** Every active edge's currX is at the top of the scanbeam already. Only valid right after [doIntersections]. */
     private var isCurrXAtTop = false
@@ -227,6 +231,7 @@ abstract class ClipperBase internal constructor() {
         currentLocMin = 0
         actives = null
         horizontals = null
+        isSmall = true
         succeeded = true
     }
 
@@ -528,6 +533,7 @@ abstract class ClipperBase internal constructor() {
             }
 
             left!!.isLeftBound = true
+            if (!left.isSmall || right?.isSmall == false) isSmall = false
             insertLeftEdge(left, finger)
             finger = left
             val stop = if (right != null &&
@@ -580,6 +586,7 @@ abstract class ClipperBase internal constructor() {
         e.top = e.vertexTop.pt
         e.currX = e.bot.x
         e.updateDx()
+        if (!e.isSmall) isSmall = false
 
         if (e.isJoined) split(e, e.bot)
         if (e.isHorizontal) {
@@ -953,24 +960,36 @@ abstract class ClipperBase internal constructor() {
         selWindows.clear()
         topEdges = null
         var lastTopEdge: Active? = null
-        var maxX = Long.MIN_VALUE
+        var rightmost: Active? = null // the last edge with the largest currX so far
+        var maxX = Double.NEGATIVE_INFINITY // its currX, if isSmall
         var i = 0
         val isDeep = topY < deepY
+        val y = topY.toDouble()
         var e = actives
         while (e != null) {
             // It is safe to ignore joined edges here because if necessary they will be split in intersectEdges. Every edge
             // spans the scanbeam, so this matches topX with one test. A vertical edge has a dx of 0 and gets bot.x.
-            val x = if (topY == e.top.y) {
+            val isAtTop = if (isSmall) y == e.topYd else topY == e.top.y
+            if (isAtTop) {
                 if (lastTopEdge == null) topEdges = e else lastTopEdge.nextAtTop = e
                 lastTopEdge = e
-                e.top.x
-            } else if (isDeep) {
-                e.topXWithinEdge(topY)
-            } else {
-                e.bot.x + roundHalfEven(e.dx * (topY - e.bot.y).toDouble())
             }
-            e.currX = x
-            if (x < maxX) addToSelWindow(e, i, maxX) else maxX = x
+            val isInOrder: Boolean
+            if (isSmall) {
+                // the same as below, but without a Long until the end
+                val x = if (isAtTop) e.topXd else e.botXd + rint(e.dx * (y - e.botYd))
+                e.currX = if (isAtTop) e.top.x else x.toLong()
+                isInOrder = x >= maxX
+                if (isInOrder) maxX = x
+            } else {
+                e.currX = when {
+                    isAtTop -> e.top.x
+                    isDeep -> e.topXWithinEdge(topY)
+                    else -> e.bot.x + roundHalfEven(e.dx * (topY - e.bot.y).toDouble())
+                }
+                isInOrder = rightmost == null || e.currX >= rightmost.currX
+            }
+            if (isInOrder) rightmost = e else addToSelWindow(e, i, rightmost!!.currX)
             e = e.nextInAEL
             i++
         }
