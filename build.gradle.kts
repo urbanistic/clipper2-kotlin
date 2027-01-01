@@ -18,6 +18,29 @@ repositories {
     mavenCentral()
 }
 
+// Common tests can't read files on every target, so the files become strings: testText("Lines.txt").
+val embedTestData by tasks.registering {
+    val files = layout.projectDirectory.dir("src/commonTest/resources")
+    val output = layout.buildDirectory.dir("generated/testData")
+    inputs.dir(files).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(output)
+    doLast {
+        val root = files.asFile
+        val texts = root.walk().filter { it.isFile }
+            .associateBy { it.relativeTo(root).invariantSeparatorsPath }
+            .toSortedMap()
+        val code = StringBuilder("package clipper2\n\ninternal fun testText(name: String): String = when (name) {\n")
+        texts.keys.forEachIndexed { i, name -> code.append("    \"$name\" -> text$i()\n") }
+        code.append("    else -> throw IllegalArgumentException(name)\n}\n")
+        texts.values.forEachIndexed { i, file ->
+            val text = file.readText().replace("\r", "").replace("\\", "\\\\").replace("\"", "\\\"")
+            val literal = text.replace("$", "\\$").replace("\n", "\\n")
+            code.append("\nprivate fun text$i() = \"$literal\"\n")
+        }
+        output.get().file("TestText.kt").asFile.writeText(code.toString())
+    }
+}
+
 kotlin {
     jvmToolchain(21)
 
@@ -77,8 +100,11 @@ kotlin {
         all {
             languageSettings.optIn("kotlin.js.ExperimentalJsExport")
         }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
+        commonTest {
+            kotlin.srcDir(embedTestData)
+            dependencies {
+                implementation(kotlin("test"))
+            }
         }
     }
 }
@@ -110,5 +136,11 @@ if (localProperties.exists()) {
                 }
             }
         }
+    }
+}
+
+ktlint {
+    filter {
+        exclude { it.file.path.contains("generated") }
     }
 }

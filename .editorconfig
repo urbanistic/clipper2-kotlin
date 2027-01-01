@@ -22,7 +22,3 @@ ktlint_standard_comment-wrapping = disabled
 ktlint_standard_function-signature = disabled
 ktlint_standard_class-signature = disabled
 ktlint_standard_argument-list-wrapping = disabled
-
-# long generated test data
-[src/commonTest/kotlin/clipper2/TestData.kt]
-ktlint = disabled
