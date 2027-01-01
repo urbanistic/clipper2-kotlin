@@ -1,6 +1,6 @@
 package clipper2.engine
 
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
 /**
  * PolyTree64 is a read-only data structure that receives solutions from
@@ -33,5 +33,5 @@ import kotlin.js.JsExport
  * paths can't contain paths. When clipping open paths, these will always be
  * represented in solutions via a separate Paths64 structure.
  */
-@JsExport
+@JsClassExport
 class PolyTree64 : PolyPath64()

@@ -1,6 +1,6 @@
 package clipper2.engine
 
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
 /**
  * PolyTreeD is a read-only data structure that receives solutions from clipping
@@ -32,5 +32,5 @@ import kotlin.js.JsExport
  * can't contain (own) other paths. When clipping open paths, these will always
  * be represented in solutions via a separate PathsD structure.
  */
-@JsExport
+@JsClassExport
 class PolyTreeD : PolyPathD()

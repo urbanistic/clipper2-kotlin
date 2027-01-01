@@ -2,12 +2,11 @@
 
 package clipper2.core
 
-import kotlin.js.JsExport
 import kotlin.js.JsName
 import kotlin.math.max
 import kotlin.math.min
 
-@JsExport
+@JsClassExport
 class RectD(var left: Double, var top: Double, var right: Double, var bottom: Double) {
 
     init {

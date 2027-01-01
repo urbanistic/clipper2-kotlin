@@ -25,7 +25,7 @@ import clipper2.offset.EndType
 import clipper2.offset.JoinType
 import tangible.OutObject
 import tangible.RefObject
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.math.PI
 import kotlin.math.abs
@@ -57,7 +57,7 @@ import kotlin.math.sqrt
  * [EndType.Polygon]. If you select one of the open path end types instead
  * (including EndType.Join), you'll simply inflate the polygon's outline.
  */
-@JsExport
+@JsClassExport
 class ClipperOffset32(
     miterLimit: Double = 2.0,
     arcTolerance: Double = 0.25,

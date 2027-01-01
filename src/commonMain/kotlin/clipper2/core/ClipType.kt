@@ -1,6 +1,5 @@
 package clipper2.core
 
-import kotlin.js.JsExport
 
 /**
  * All polygon clipping is performed with a Clipper object with the specific
@@ -31,7 +30,7 @@ import kotlin.js.JsExport
  * both
  *
  */
-@JsExport
+@JsClassExport
 enum class ClipType {
     None,
 

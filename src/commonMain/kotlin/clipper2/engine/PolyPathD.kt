@@ -4,9 +4,9 @@ import Clipper.area
 import Clipper.scalePathD
 import clipper2.core.Path64
 import clipper2.core.PathD
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 
-@JsExport
+@JsClassExport
 open class PolyPathD internal constructor(parent: PolyPathBase? = null) : PolyPathBase(parent) {
     var polygon: PathD? = null
         private set

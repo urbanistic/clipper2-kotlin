@@ -3,7 +3,7 @@
 package clipper2.clipper32.core
 
 import clipper2.core.PointD
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.math.roundToInt
 
@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * point coordinates (see PointD), these will be converted into integers
  * internally (using user specified scaling).
  */
-@JsExport
+@JsClassExport
 class Point32(var x: Int, var y: Int) {
 
     @JsName("zero")

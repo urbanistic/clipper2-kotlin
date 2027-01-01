@@ -3,7 +3,7 @@ package clipper2.clipper32.engine
 import clipper2.clipper32.core.Paths32
 import clipper2.core.ClipType
 import clipper2.core.FillRule
-import kotlin.js.JsExport
+import clipper2.core.JsClassExport
 import kotlin.js.JsName
 import kotlin.jvm.JvmOverloads
 
@@ -12,7 +12,7 @@ import kotlin.jvm.JvmOverloads
  * ClipperD except that coordinates passed to Clipper64 objects are of type
  * `long` instead of type `double`.
  */
-@JsExport
+@JsClassExport
 class Clipper32 : ClipperBase32() {
     /**
      * Once subject and clip paths have been assigned (via
