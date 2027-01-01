@@ -38,17 +38,15 @@ class PointD(var x: Double = 0.0, var y: Double = 0.0) {
         return "($x,$y) "
     }
 
-    override fun equals(other: Any?): Boolean {
-        if (other is PointD) {
-            return opEquals(this, other)
-        }
-        return false
-    }
+    /**
+     * Compares the coordinates exactly, so that equality is transitive and consistent with [hashCode]. 0.0 equals -0.0, and
+     * NaN equals NaN. See [opEquals] for a comparison with a tolerance.
+     */
+    override fun equals(other: Any?): Boolean =
+        // adding 0.0 turns -0.0 into 0.0
+        other is PointD && (x + 0.0).compareTo(other.x + 0.0) == 0 && (y + 0.0).compareTo(other.y + 0.0) == 0
 
-    override fun hashCode(): Int {
-        val d: Double = (x * 31 + y)
-        return d.hashCode()
-    }
+    override fun hashCode(): Int = 31 * (x + 0.0).hashCode() + (y + 0.0).hashCode()
 
     fun clone(): PointD {
         return PointD(x, y)

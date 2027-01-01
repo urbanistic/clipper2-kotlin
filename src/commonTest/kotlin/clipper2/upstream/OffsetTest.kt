@@ -93,7 +93,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsets4() = failsUntilStep(5) {
+    fun offsets4() {
         // see #482
         var paths = Paths64.of(Clipper.makePath(longArrayOf(0, 0, 20000, 200, 40000, 0, 40000, 50000, 0, 50000, 0, 0)))
         var solution = Clipper.inflatePaths(paths, -5000.0, JoinType.Square, EndType.Polygon)
@@ -255,7 +255,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsets9() = failsUntilStep(5) {
+    fun offsets9() {
         // (#733)
         // solutions are positive whatever the subject's orientation, UNLESS
         // reverse_solution is set true in ClipperOffset's constructor
@@ -350,7 +350,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsets13() = failsUntilStep(5) {
+    fun offsets13() {
         // see #965
         val subject1 = Path64.of(Point64(0, 0), Point64(0, 10), Point64(10, 0))
         val delta = 2.0
@@ -371,7 +371,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsJoinedTwoPointPathOrder() = failsUntilStep(5) {
+    fun offsetsJoinedTwoPointPathOrder() {
         // a 2-point joined path gets open path ends, which must not carry over to the
         // next path
         val two = Clipper.makePath(longArrayOf(0, 0, 100, 0))
@@ -421,7 +421,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsEmptyGroupOrientation() = failsUntilStep(5) {
+    fun offsetsEmptyGroupOrientation() {
         // an empty group in front of a clockwise polygon must not empty the solution
         val clockwiseSquare = Clipper.makePath(longArrayOf(0, 0, 0, 100, 100, 100, 100, 0))
 
@@ -434,7 +434,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsOpenPathBesideClockwisePolygon() = failsUntilStep(5) {
+    fun offsetsOpenPathBesideClockwisePolygon() {
         // every group's outers are wound positively, so an open path is kept beside a
         // clockwise polygon
         val offset = ClipperOffset()
@@ -446,7 +446,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsReversedGroupSinglePoint() = failsUntilStep(5) {
+    fun offsetsReversedGroupSinglePoint() {
         // a clockwise group must offset its points exactly as a counter-clockwise group
         // does
         val square = Clipper.makePath(longArrayOf(0, 0, 100, 0, 100, 100, 0, 100))
@@ -464,7 +464,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsDegeneratePathsFollowDeltaSign() = failsUntilStep(5) {
+    fun offsetsDegeneratePathsFollowDeltaSign() {
         // points and lines have no area, so a positive delta grows them and a negative
         // one erodes them away
         val point = Clipper.makePath(longArrayOf(500, 500))
@@ -504,7 +504,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsInsignificantDeltaDropsOpenPaths() = failsUntilStep(5) {
+    fun offsetsInsignificantDeltaDropsOpenPaths() {
         // an open path offset by less than half a unit has no width, so it must not be
         // closed into a polygon
         val openPath = Clipper.makePath(longArrayOf(200, 0, 300, 0, 300, 100))
@@ -527,7 +527,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsShrinkingNearlyFlatJoins() = failsUntilStep(5) {
+    fun offsetsShrinkingNearlyFlatJoins() {
         // a circle of radius 25000 with 111 vertices, so each offset tip lies within a
         // unit of the other offset line
         val circle = Path64()
@@ -551,7 +551,7 @@ class OffsetTest {
     }
 
     @Test
-    fun offsetsSquarePointBeyondInt() = failsUntilStep(5) {
+    fun offsetsSquarePointBeyondInt() {
         // a point's square can be wider than an int
         val solution = Clipper.inflatePaths(
             Paths64.of(Clipper.makePath(longArrayOf(0, 0))), 2.0.pow(33), JoinType.Square, EndType.Polygon

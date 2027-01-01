@@ -20,6 +20,7 @@ import clipper2.offset.EndType
 import clipper2.offset.JoinType
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RegressionTest {
@@ -66,7 +67,7 @@ class RegressionTest {
     }
 
     @Test
-    fun editingRectClipSolutionLeavesInputIntact() = failsUntilStep(5) {
+    fun editingRectClipSolutionLeavesInputIntact() {
         val rect = Rect64(0, 0, 100, 100)
         val subject = Paths64.of(square(10, 90), square(20, 120))
         shift(Clipper.executeRectClip(rect, subject))
@@ -120,7 +121,7 @@ class RegressionTest {
     }
 
     @Test
-    fun rectDIsRoundedWhenScaled() = failsUntilStep(5) {
+    fun rectDIsRoundedWhenScaled() {
         // 0.29 * 100 is slightly under 29
         val subject = PathsD.of(Clipper.makePath(doubleArrayOf(0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0, 2.0)))
         val bounds = Clipper.getBounds(Clipper.executeRectClip(RectD(0.29, 0.29, 1.15, 1.15), subject))
@@ -142,7 +143,7 @@ class RegressionTest {
     }
 
     @Test
-    fun stripNearDuplicatesAtEndOfClosedPath() = failsUntilStep(5) {
+    fun stripNearDuplicatesAtEndOfClosedPath() {
         val point = PathD.of(PointD(1, 1))
         assertEquals(1, Clipper.stripNearDuplicates(point, 0.01, true).size)
 
@@ -151,7 +152,7 @@ class RegressionTest {
     }
 
     @Test
-    fun offsetComparesAreasExactly() = failsUntilStep(5) {
+    fun offsetComparesAreasExactly() {
         // these areas are equal as doubles, though the second is larger by 1. The two are
         // wound oppositely, so ranking them wrongly mistakes the outer for a hole.
         val s = 1L shl 31
@@ -162,36 +163,64 @@ class RegressionTest {
         assertEquals(area1, area2)
     }
 
-    private fun assertSegsIntersect(
-        expected: Boolean,
-        inclusive: Boolean,
-        a: Point64,
-        b: Point64,
-        c: Point64,
-        d: Point64
-    ) {
+    private fun assertSegsIntersect(expected: Boolean, a: Point64, b: Point64, c: Point64, d: Point64) {
         // neither the order nor the direction of the segments should matter
         val segs1 = listOf(listOf(a, b), listOf(b, a))
         val segs2 = listOf(listOf(c, d), listOf(d, c))
         for (s1 in segs1) {
             for (s2 in segs2) {
-                assertEquals(expected, InternalClipper.segsIntersect(s1[0], s1[1], s2[0], s2[1], inclusive))
-                assertEquals(expected, InternalClipper.segsIntersect(s2[0], s2[1], s1[0], s1[1], inclusive))
+                assertEquals(expected, InternalClipper.segsIntersect(s1[0], s1[1], s2[0], s2[1]))
+                assertEquals(expected, InternalClipper.segsIntersect(s2[0], s2[1], s1[0], s1[1]))
             }
         }
     }
 
+    // inclusiveSegsIntersect of the Java port, without the inclusive variant, which nothing uses
     @Test
-    fun inclusiveSegsIntersect() {
+    fun segsIntersect() {
         val a = Point64(0, 0)
         val b = Point64(10, 0)
         // disjoint, though one segment's line passes through an end of the other
-        assertSegsIntersect(false, true, a, b, Point64(0, 20), Point64(0, 30))
+        assertSegsIntersect(false, a, b, Point64(0, 20), Point64(0, 30))
         // touching at a shared end point, and at an end point within the other segment
-        assertSegsIntersect(true, true, a, b, b, Point64(10, 10))
-        assertSegsIntersect(false, false, a, b, b, Point64(10, 10))
-        assertSegsIntersect(true, true, a, b, Point64(5, 0), Point64(5, 10))
+        assertSegsIntersect(false, a, b, b, Point64(10, 10))
+        assertSegsIntersect(false, a, b, Point64(5, 0), Point64(5, 10))
         // crossing
-        assertSegsIntersect(true, true, a, b, Point64(5, -5), Point64(5, 5))
+        assertSegsIntersect(true, a, b, Point64(5, -5), Point64(5, 5))
+    }
+
+    @Test
+    fun pointDEqualityIsExact() {
+        val a = PointD(0.0, 1.0)
+        val near = PointD(5e-13, 1.0)
+        assertFalse(a == near)
+        assertTrue(PointD.opEquals(a, near))
+        assertFalse(PointD.opNotEquals(a, near))
+
+        val negativeZero = PointD(-0.0, 1.0)
+        assertTrue(a == negativeZero)
+        assertEquals(a.hashCode(), negativeZero.hashCode())
+
+        val nan = PointD(Double.NaN, 1.0)
+        assertTrue(nan == nan.clone())
+        assertEquals(nan.hashCode(), nan.clone().hashCode())
+    }
+
+    @Test
+    fun touchingRectDsIntersect() {
+        // as for Rect64
+        assertTrue(RectD(0.0, 0.0, 1.0, 1.0).intersects(RectD(1.0, 0.0, 2.0, 1.0)))
+        assertFalse(RectD(0.0, 0.0, 1.0, 1.0).intersects(RectD(1.1, 0.0, 2.0, 1.0)))
+    }
+
+    @Test
+    fun scalingOutOfRangeFails() {
+        val path = PathD.of(PointD(1e17, 0.0))
+        assertEquals(Point64(100000000000000000, 0), Clipper.scalePath64(path, 1.0)[0])
+        assertFailsWith<IllegalArgumentException> { Clipper.scalePath64(path, 100.0) }
+        assertFailsWith<IllegalArgumentException> { Clipper.scalePath64(PathD.of(PointD(0.0, Double.NaN)), 1.0) }
+        // a rectangle is limited instead, so that a huge one contains everything
+        val rect = Clipper.scaleRect(RectD(-1e300, -1.0, 1e300, 1.0), 10.0)
+        assertEquals(Rect64(-InternalClipper.MAX_COORD, -10, InternalClipper.MAX_COORD, 10).asPath(), rect.asPath())
     }
 }

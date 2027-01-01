@@ -43,9 +43,12 @@ docker build -o src/commonTest/resources/reference tools/cpp-reference
 This also runs the tests of upstream. `tools/cpp-reference/generate.cpp` defines the cases. New cases go at the end of
 a file, because `known-differences.txt` counts them.
 
+For a one-off comparison with far more random cases, copy `tools/cpp-reference` elsewhere, raise the loop counts and change
+the seeds. Put the output in `resources/reference`, run `jvmTest --tests '*ReferenceTest*'`, and restore the files.
+
 ## Known differences
 
-Until the port is complete, tests record what is still wrong. They fail for a new difference and also when an old one
+Nothing is listed at the moment. During an upstream update, tests record what is still wrong. They fail for a new difference and also when an old one
 is gone, so that the records never become stale.
 
 - **`ReferenceTest` fails**: first check that the new differences are intended. Then run

@@ -44,9 +44,13 @@ public final class Clipper {
 	public final fun getInvalidRectD ()Lclipper2/core/RectD;
 	public final fun inflatePaths (Lclipper2/core/Paths64;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;)Lclipper2/core/Paths64;
 	public final fun inflatePaths (Lclipper2/core/Paths64;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;D)Lclipper2/core/Paths64;
+	public final fun inflatePaths (Lclipper2/core/Paths64;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;DD)Lclipper2/core/Paths64;
 	public final fun inflatePaths (Lclipper2/core/PathsD;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;)Lclipper2/core/PathsD;
 	public final fun inflatePaths (Lclipper2/core/PathsD;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;D)Lclipper2/core/PathsD;
 	public final fun inflatePaths (Lclipper2/core/PathsD;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;DI)Lclipper2/core/PathsD;
+	public final fun inflatePaths (Lclipper2/core/PathsD;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;DID)Lclipper2/core/PathsD;
+	public static synthetic fun inflatePaths$default (LClipper;Lclipper2/core/Paths64;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;DDILjava/lang/Object;)Lclipper2/core/Paths64;
+	public static synthetic fun inflatePaths$default (LClipper;Lclipper2/core/PathsD;DLclipper2/offset/JoinType;Lclipper2/offset/EndType;DIDILjava/lang/Object;)Lclipper2/core/PathsD;
 	public final fun intersect (Lclipper2/core/Paths64;Lclipper2/core/Paths64;Lclipper2/core/FillRule;)Lclipper2/core/Paths64;
 	public final fun intersect (Lclipper2/core/PathsD;Lclipper2/core/PathsD;Lclipper2/core/FillRule;I)Lclipper2/core/PathsD;
 	public static synthetic fun intersect$default (LClipper;Lclipper2/core/PathsD;Lclipper2/core/PathsD;Lclipper2/core/FillRule;IILjava/lang/Object;)Lclipper2/core/PathsD;
@@ -431,6 +435,7 @@ public final class clipper2/core/Rect64 {
 }
 
 public final class clipper2/core/Rect64$Companion {
+	public final fun opAdd (Lclipper2/core/Rect64;Lclipper2/core/Rect64;)Lclipper2/core/Rect64;
 }
 
 public final class clipper2/core/RectD {
@@ -461,6 +466,7 @@ public final class clipper2/core/RectD {
 }
 
 public final class clipper2/core/RectD$Companion {
+	public final fun opAdd (Lclipper2/core/RectD;Lclipper2/core/RectD;)Lclipper2/core/RectD;
 }
 
 public final class clipper2/engine/Clipper64 : clipper2/engine/ClipperBase {
@@ -593,6 +599,7 @@ public final class clipper2/engine/ReuseableDataContainer64 {
 
 public final class clipper2/offset/ClipperOffset {
 	public static final field Companion Lclipper2/offset/ClipperOffset$Companion;
+	public static final field RANGE_ERROR I
 	public fun <init> ()V
 	public fun <init> (DDZZ)V
 	public synthetic fun <init> (DDZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -601,20 +608,31 @@ public final class clipper2/offset/ClipperOffset {
 	public final fun clear ()V
 	public final fun execute (DLclipper2/core/Paths64;)V
 	public final fun execute (DLclipper2/engine/PolyTree64;)V
-	public final fun executeInternal (D)V
+	public final fun execute (Lclipper2/offset/DeltaCallback64;Lclipper2/core/Paths64;)V
 	public final fun getArcTolerance ()D
+	public final fun getClampToRange ()Z
+	public final fun getDeltaCallback ()Lclipper2/offset/DeltaCallback64;
+	public final fun getErrorCode ()I
 	public final fun getMergeGroups ()Z
 	public final fun getMiterLimit ()D
+	public final fun getNonNegativeInput ()Z
 	public final fun getPreserveCollinear ()Z
 	public final fun getReverseSolution ()Z
 	public final fun setArcTolerance (D)V
+	public final fun setClampToRange (Z)V
+	public final fun setDeltaCallback (Lclipper2/offset/DeltaCallback64;)V
 	public final fun setMergeGroups (Z)V
 	public final fun setMiterLimit (D)V
+	public final fun setNonNegativeInput (Z)V
 	public final fun setPreserveCollinear (Z)V
 	public final fun setReverseSolution (Z)V
 }
 
 public final class clipper2/offset/ClipperOffset$Companion {
+}
+
+public abstract interface class clipper2/offset/DeltaCallback64 {
+	public abstract fun calculate (Lclipper2/core/Path64;Lclipper2/core/PathD;II)D
 }
 
 public final class clipper2/offset/EndType : java/lang/Enum {
@@ -629,6 +647,7 @@ public final class clipper2/offset/EndType : java/lang/Enum {
 }
 
 public final class clipper2/offset/JoinType : java/lang/Enum {
+	public static final field Bevel Lclipper2/offset/JoinType;
 	public static final field Miter Lclipper2/offset/JoinType;
 	public static final field Round Lclipper2/offset/JoinType;
 	public static final field Square Lclipper2/offset/JoinType;
@@ -638,58 +657,14 @@ public final class clipper2/offset/JoinType : java/lang/Enum {
 }
 
 public class clipper2/rectClip/RectClip {
-	public static final field Companion Lclipper2/rectClip/RectClip$Companion;
 	public fun <init> (Lclipper2/core/Rect64;)V
-	protected final fun add (Lclipper2/core/Point64;Z)Lclipper2/rectClip/RectClip$OutPt2;
-	public static synthetic fun add$default (Lclipper2/rectClip/RectClip;Lclipper2/core/Point64;ZILjava/lang/Object;)Lclipper2/rectClip/RectClip$OutPt2;
-	public final fun execute (Lclipper2/core/Paths64;Z)Lclipper2/core/Paths64;
-	protected final fun getCurrIdx ()I
-	protected final fun getEdges ()[Ljava/util/List;
-	protected static final fun getIntersection (Lclipper2/core/Path64;Lclipper2/core/Point64;Lclipper2/core/Point64;Ltangible/RefObject;Lclipper2/core/Point64;)Z
-	protected static final fun getLocation (Lclipper2/core/Rect64;Lclipper2/core/Point64;Ltangible/OutObject;)Z
-	protected final fun getMp ()Lclipper2/core/Point64;
-	protected final fun getNextLocation (Lclipper2/core/Path64;Ltangible/RefObject;Ltangible/RefObject;I)V
-	protected final fun getPathBounds ()Lclipper2/core/Rect64;
-	protected final fun getRect ()Lclipper2/core/Rect64;
-	protected final fun getRectPath ()Lclipper2/core/Path64;
-	protected final fun getResults ()Ljava/util/List;
-	protected final fun setCurrIdx (I)V
-	protected final fun setEdges ([Ljava/util/List;)V
-	protected final fun setPathBounds (Lclipper2/core/Rect64;)V
-	protected final fun setResults (Ljava/util/List;)V
-}
-
-public final class clipper2/rectClip/RectClip$Companion {
-}
-
-public final class clipper2/rectClip/RectClip$Location : java/lang/Enum {
-	public static final field BOTTOM Lclipper2/rectClip/RectClip$Location;
-	public static final field INSIDE Lclipper2/rectClip/RectClip$Location;
-	public static final field LEFT Lclipper2/rectClip/RectClip$Location;
-	public static final field RIGHT Lclipper2/rectClip/RectClip$Location;
-	public static final field TOP Lclipper2/rectClip/RectClip$Location;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lclipper2/rectClip/RectClip$Location;
-	public static fun values ()[Lclipper2/rectClip/RectClip$Location;
-}
-
-protected final class clipper2/rectClip/RectClip$OutPt2 {
-	public fun <init> (Lclipper2/core/Point64;)V
-	public final fun getEdge ()Ljava/util/List;
-	public final fun getNext ()Lclipper2/rectClip/RectClip$OutPt2;
-	public final fun getOwnerIdx ()I
-	public final fun getPrev ()Lclipper2/rectClip/RectClip$OutPt2;
-	public final fun getPt ()Lclipper2/core/Point64;
-	public final fun setEdge (Ljava/util/List;)V
-	public final fun setNext (Lclipper2/rectClip/RectClip$OutPt2;)V
-	public final fun setOwnerIdx (I)V
-	public final fun setPrev (Lclipper2/rectClip/RectClip$OutPt2;)V
-	public final fun setPt (Lclipper2/core/Point64;)V
+	public fun execute (Lclipper2/core/Paths64;Z)Lclipper2/core/Paths64;
+	public static synthetic fun execute$default (Lclipper2/rectClip/RectClip;Lclipper2/core/Paths64;ZILjava/lang/Object;)Lclipper2/core/Paths64;
 }
 
 public final class clipper2/rectClip/RectClipLines : clipper2/rectClip/RectClip {
 	public fun <init> (Lclipper2/core/Rect64;)V
-	public final fun execute (Lclipper2/core/Paths64;)Lclipper2/core/Paths64;
+	public fun execute (Lclipper2/core/Paths64;Z)Lclipper2/core/Paths64;
 }
 
 public class tangible/OutObject {

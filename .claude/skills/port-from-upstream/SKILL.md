@@ -41,5 +41,5 @@ In the maintainer's workspace, clones of the first two are in `../reference`.
 
 Use `Double` only where C++ does, and in the same order of operations. Otherwise results differ by a unit.
 
-The engine follows `clipper.engine.cpp` function by function, so find the function of the same name first. To run single C++
+The code follows the C++ files function by function, so find the function of the same name first. To run single C++
 cases, build the `build` stage of `tools/cpp-reference/Dockerfile` and link a small program against its `libClipper2.a`.

@@ -164,7 +164,7 @@ class RectClipTest {
     }
 
     @Test
-    fun rectClipLinesKeepsInnerVertices() = failsUntilStep(5) {
+    fun rectClipLinesKeepsInnerVertices() {
         val rect = Rect64(0, 0, 100, 100)
         val solution = Clipper.executeRectClipLines(
             rect,

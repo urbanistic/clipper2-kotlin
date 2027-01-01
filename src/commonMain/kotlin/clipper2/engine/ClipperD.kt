@@ -6,16 +6,13 @@ import Clipper.scalePath64
 import Clipper.scalePathsD
 import clipper2.core.ClipType
 import clipper2.core.FillRule
-import clipper2.core.InternalClipper
 import clipper2.core.JsClassExport
-import clipper2.core.Path64
 import clipper2.core.PathD
 import clipper2.core.PathType
 import clipper2.core.Paths64
 import clipper2.core.PathsD
 import kotlin.js.JsName
 import kotlin.jvm.JvmOverloads
-import kotlin.math.abs
 import kotlin.math.pow
 
 /**
@@ -38,13 +35,13 @@ class ClipperD constructor(roundingDecimalPrecision: Int = 2) : ClipperBase() {
 
     @JvmOverloads
     fun addPath(path: PathD?, polytype: PathType, isOpen: Boolean = false) {
-        super.addPath(scaleIn(path!!), polytype, isOpen)
+        super.addPath(scalePath64(path!!, scale), polytype, isOpen)
     }
 
     @JvmOverloads
     fun addPaths(paths: PathsD?, polytype: PathType, isOpen: Boolean = false) {
         val scaled = Paths64()
-        for (path in paths!!) scaled.add(scaleIn(path))
+        for (path in paths!!) scaled.add(scalePath64(path, scale))
         super.addPaths(scaled, polytype, isOpen)
     }
 
@@ -101,19 +98,7 @@ class ClipperD constructor(roundingDecimalPrecision: Int = 2) : ClipperBase() {
         return true
     }
 
-    private fun scaleIn(path: PathD): Path64 {
-        for (pt in path) {
-            // negated so that NaN fails too
-            if (!(abs(pt.x * scale) <= MAX_COORD && abs(pt.y * scale) <= MAX_COORD)) {
-                throw IllegalArgumentException("Error - Values exceed the permitted range.")
-            }
-        }
-        return scalePath64(path, scale)
-    }
-
     private companion object {
-        val MAX_COORD = InternalClipper.MAX_COORD.toDouble()
-
         /** The next power of two above 10^precision, so that scaling is exact (#25). */
         fun scaleFor(precision: Int): Double {
             val atLeast = 10.0.pow(precision)

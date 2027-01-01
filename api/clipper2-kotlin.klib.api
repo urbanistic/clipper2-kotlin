@@ -71,6 +71,7 @@ final enum class clipper2.offset/EndType : kotlin/Enum<clipper2.offset/EndType> 
 }
 
 final enum class clipper2.offset/JoinType : kotlin/Enum<clipper2.offset/JoinType> { // clipper2.offset/JoinType|null[0]
+    enum entry Bevel // clipper2.offset/JoinType.Bevel|null[0]
     enum entry Miter // clipper2.offset/JoinType.Miter|null[0]
     enum entry Round // clipper2.offset/JoinType.Round|null[0]
     enum entry Square // clipper2.offset/JoinType.Square|null[0]
@@ -80,6 +81,10 @@ final enum class clipper2.offset/JoinType : kotlin/Enum<clipper2.offset/JoinType
 
     final fun valueOf(kotlin/String): clipper2.offset/JoinType // clipper2.offset/JoinType.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<clipper2.offset/JoinType> // clipper2.offset/JoinType.values|values#static(){}[0]
+}
+
+abstract fun interface clipper2.offset/DeltaCallback64 { // clipper2.offset/DeltaCallback64|null[0]
+    abstract fun calculate(clipper2.core/Path64, clipper2.core/PathD, kotlin/Int, kotlin/Int): kotlin/Double // clipper2.offset/DeltaCallback64.calculate|calculate(clipper2.core.Path64;clipper2.core.PathD;kotlin.Int;kotlin.Int){}[0]
 }
 
 abstract class clipper2.engine/ClipperBase { // clipper2.engine/ClipperBase|null[0]
@@ -391,7 +396,9 @@ final class clipper2.core/Rect64 { // clipper2.core/Rect64|null[0]
     final fun isEmpty(): kotlin/Boolean // clipper2.core/Rect64.isEmpty|isEmpty(){}[0]
     final fun midPoint(): clipper2.core/Point64 // clipper2.core/Rect64.midPoint|midPoint(){}[0]
 
-    final object Companion // clipper2.core/Rect64.Companion|null[0]
+    final object Companion { // clipper2.core/Rect64.Companion|null[0]
+        final fun opAdd(clipper2.core/Rect64, clipper2.core/Rect64): clipper2.core/Rect64 // clipper2.core/Rect64.Companion.opAdd|opAdd(clipper2.core.Rect64;clipper2.core.Rect64){}[0]
+    }
 }
 
 final class clipper2.core/RectD { // clipper2.core/RectD|null[0]
@@ -427,7 +434,9 @@ final class clipper2.core/RectD { // clipper2.core/RectD|null[0]
     final fun isEmpty(): kotlin/Boolean // clipper2.core/RectD.isEmpty|isEmpty(){}[0]
     final fun midPoint(): clipper2.core/PointD // clipper2.core/RectD.midPoint|midPoint(){}[0]
 
-    final object Companion // clipper2.core/RectD.Companion|null[0]
+    final object Companion { // clipper2.core/RectD.Companion|null[0]
+        final fun opAdd(clipper2.core/RectD, clipper2.core/RectD): clipper2.core/RectD // clipper2.core/RectD.Companion.opAdd|opAdd(clipper2.core.RectD;clipper2.core.RectD){}[0]
+    }
 }
 
 final class clipper2.engine/Clipper64 : clipper2.engine/ClipperBase { // clipper2.engine/Clipper64|null[0]
@@ -488,12 +497,23 @@ final class clipper2.offset/ClipperOffset { // clipper2.offset/ClipperOffset|nul
     final var arcTolerance // clipper2.offset/ClipperOffset.arcTolerance|{}arcTolerance[0]
         final fun <get-arcTolerance>(): kotlin/Double // clipper2.offset/ClipperOffset.arcTolerance.<get-arcTolerance>|<get-arcTolerance>(){}[0]
         final fun <set-arcTolerance>(kotlin/Double) // clipper2.offset/ClipperOffset.arcTolerance.<set-arcTolerance>|<set-arcTolerance>(kotlin.Double){}[0]
+    final var clampToRange // clipper2.offset/ClipperOffset.clampToRange|{}clampToRange[0]
+        final fun <get-clampToRange>(): kotlin/Boolean // clipper2.offset/ClipperOffset.clampToRange.<get-clampToRange>|<get-clampToRange>(){}[0]
+        final fun <set-clampToRange>(kotlin/Boolean) // clipper2.offset/ClipperOffset.clampToRange.<set-clampToRange>|<set-clampToRange>(kotlin.Boolean){}[0]
+    final var deltaCallback // clipper2.offset/ClipperOffset.deltaCallback|{}deltaCallback[0]
+        final fun <get-deltaCallback>(): clipper2.offset/DeltaCallback64? // clipper2.offset/ClipperOffset.deltaCallback.<get-deltaCallback>|<get-deltaCallback>(){}[0]
+        final fun <set-deltaCallback>(clipper2.offset/DeltaCallback64?) // clipper2.offset/ClipperOffset.deltaCallback.<set-deltaCallback>|<set-deltaCallback>(clipper2.offset.DeltaCallback64?){}[0]
+    final var errorCode // clipper2.offset/ClipperOffset.errorCode|{}errorCode[0]
+        final fun <get-errorCode>(): kotlin/Int // clipper2.offset/ClipperOffset.errorCode.<get-errorCode>|<get-errorCode>(){}[0]
     final var mergeGroups // clipper2.offset/ClipperOffset.mergeGroups|{}mergeGroups[0]
         final fun <get-mergeGroups>(): kotlin/Boolean // clipper2.offset/ClipperOffset.mergeGroups.<get-mergeGroups>|<get-mergeGroups>(){}[0]
         final fun <set-mergeGroups>(kotlin/Boolean) // clipper2.offset/ClipperOffset.mergeGroups.<set-mergeGroups>|<set-mergeGroups>(kotlin.Boolean){}[0]
     final var miterLimit // clipper2.offset/ClipperOffset.miterLimit|{}miterLimit[0]
         final fun <get-miterLimit>(): kotlin/Double // clipper2.offset/ClipperOffset.miterLimit.<get-miterLimit>|<get-miterLimit>(){}[0]
         final fun <set-miterLimit>(kotlin/Double) // clipper2.offset/ClipperOffset.miterLimit.<set-miterLimit>|<set-miterLimit>(kotlin.Double){}[0]
+    final var nonNegativeInput // clipper2.offset/ClipperOffset.nonNegativeInput|{}nonNegativeInput[0]
+        final fun <get-nonNegativeInput>(): kotlin/Boolean // clipper2.offset/ClipperOffset.nonNegativeInput.<get-nonNegativeInput>|<get-nonNegativeInput>(){}[0]
+        final fun <set-nonNegativeInput>(kotlin/Boolean) // clipper2.offset/ClipperOffset.nonNegativeInput.<set-nonNegativeInput>|<set-nonNegativeInput>(kotlin.Boolean){}[0]
     final var preserveCollinear // clipper2.offset/ClipperOffset.preserveCollinear|{}preserveCollinear[0]
         final fun <get-preserveCollinear>(): kotlin/Boolean // clipper2.offset/ClipperOffset.preserveCollinear.<get-preserveCollinear>|<get-preserveCollinear>(){}[0]
         final fun <set-preserveCollinear>(kotlin/Boolean) // clipper2.offset/ClipperOffset.preserveCollinear.<set-preserveCollinear>|<set-preserveCollinear>(kotlin.Boolean){}[0]
@@ -504,17 +524,20 @@ final class clipper2.offset/ClipperOffset { // clipper2.offset/ClipperOffset|nul
     final fun addPath(clipper2.core/Path64, clipper2.offset/JoinType, clipper2.offset/EndType) // clipper2.offset/ClipperOffset.addPath|addPath(clipper2.core.Path64;clipper2.offset.JoinType;clipper2.offset.EndType){}[0]
     final fun addPaths(clipper2.core/Paths64, clipper2.offset/JoinType, clipper2.offset/EndType) // clipper2.offset/ClipperOffset.addPaths|addPaths(clipper2.core.Paths64;clipper2.offset.JoinType;clipper2.offset.EndType){}[0]
     final fun clear() // clipper2.offset/ClipperOffset.clear|clear(){}[0]
+    final fun execute(clipper2.offset/DeltaCallback64, clipper2.core/Paths64) // clipper2.offset/ClipperOffset.execute|execute(clipper2.offset.DeltaCallback64;clipper2.core.Paths64){}[0]
     final fun execute(kotlin/Double, clipper2.core/Paths64) // clipper2.offset/ClipperOffset.execute|execute(kotlin.Double;clipper2.core.Paths64){}[0]
     final fun execute(kotlin/Double, clipper2.engine/PolyTree64) // clipper2.offset/ClipperOffset.execute|execute(kotlin.Double;clipper2.engine.PolyTree64){}[0]
-    final fun executeInternal(kotlin/Double) // clipper2.offset/ClipperOffset.executeInternal|executeInternal(kotlin.Double){}[0]
 
-    final object Companion // clipper2.offset/ClipperOffset.Companion|null[0]
+    final object Companion { // clipper2.offset/ClipperOffset.Companion|null[0]
+        final const val RANGE_ERROR // clipper2.offset/ClipperOffset.Companion.RANGE_ERROR|{}RANGE_ERROR[0]
+            final fun <get-RANGE_ERROR>(): kotlin/Int // clipper2.offset/ClipperOffset.Companion.RANGE_ERROR.<get-RANGE_ERROR>|<get-RANGE_ERROR>(){}[0]
+    }
 }
 
 final class clipper2.rectClip/RectClipLines : clipper2.rectClip/RectClip { // clipper2.rectClip/RectClipLines|null[0]
     constructor <init>(clipper2.core/Rect64?) // clipper2.rectClip/RectClipLines.<init>|<init>(clipper2.core.Rect64?){}[0]
 
-    final fun execute(clipper2.core/Paths64): clipper2.core/Paths64 // clipper2.rectClip/RectClipLines.execute|execute(clipper2.core.Paths64){}[0]
+    final fun execute(clipper2.core/Paths64, kotlin/Boolean): clipper2.core/Paths64 // clipper2.rectClip/RectClipLines.execute|execute(clipper2.core.Paths64;kotlin.Boolean){}[0]
 }
 
 open class <#A: kotlin/Any?> tangible/OutObject { // tangible/OutObject|null[0]
@@ -553,65 +576,7 @@ open class clipper2.engine/PolyPathD : clipper2.engine/PolyPathBase { // clipper
 open class clipper2.rectClip/RectClip { // clipper2.rectClip/RectClip|null[0]
     constructor <init>(clipper2.core/Rect64) // clipper2.rectClip/RectClip.<init>|<init>(clipper2.core.Rect64){}[0]
 
-    final val mp // clipper2.rectClip/RectClip.mp|{}mp[0]
-        final fun <get-mp>(): clipper2.core/Point64 // clipper2.rectClip/RectClip.mp.<get-mp>|<get-mp>(){}[0]
-    final val rect // clipper2.rectClip/RectClip.rect|{}rect[0]
-        final fun <get-rect>(): clipper2.core/Rect64 // clipper2.rectClip/RectClip.rect.<get-rect>|<get-rect>(){}[0]
-    final val rectPath // clipper2.rectClip/RectClip.rectPath|{}rectPath[0]
-        final fun <get-rectPath>(): clipper2.core/Path64 // clipper2.rectClip/RectClip.rectPath.<get-rectPath>|<get-rectPath>(){}[0]
-
-    final var currIdx // clipper2.rectClip/RectClip.currIdx|{}currIdx[0]
-        final fun <get-currIdx>(): kotlin/Int // clipper2.rectClip/RectClip.currIdx.<get-currIdx>|<get-currIdx>(){}[0]
-        final fun <set-currIdx>(kotlin/Int) // clipper2.rectClip/RectClip.currIdx.<set-currIdx>|<set-currIdx>(kotlin.Int){}[0]
-    final var edges // clipper2.rectClip/RectClip.edges|{}edges[0]
-        final fun <get-edges>(): kotlin/Array<kotlin.collections/MutableList<clipper2.rectClip/RectClip.OutPt2?>> // clipper2.rectClip/RectClip.edges.<get-edges>|<get-edges>(){}[0]
-        final fun <set-edges>(kotlin/Array<kotlin.collections/MutableList<clipper2.rectClip/RectClip.OutPt2?>>) // clipper2.rectClip/RectClip.edges.<set-edges>|<set-edges>(kotlin.Array<kotlin.collections.MutableList<clipper2.rectClip.RectClip.OutPt2?>>){}[0]
-    final var pathBounds // clipper2.rectClip/RectClip.pathBounds|{}pathBounds[0]
-        final fun <get-pathBounds>(): clipper2.core/Rect64? // clipper2.rectClip/RectClip.pathBounds.<get-pathBounds>|<get-pathBounds>(){}[0]
-        final fun <set-pathBounds>(clipper2.core/Rect64?) // clipper2.rectClip/RectClip.pathBounds.<set-pathBounds>|<set-pathBounds>(clipper2.core.Rect64?){}[0]
-    final var results // clipper2.rectClip/RectClip.results|{}results[0]
-        final fun <get-results>(): kotlin.collections/MutableList<clipper2.rectClip/RectClip.OutPt2?> // clipper2.rectClip/RectClip.results.<get-results>|<get-results>(){}[0]
-        final fun <set-results>(kotlin.collections/MutableList<clipper2.rectClip/RectClip.OutPt2?>) // clipper2.rectClip/RectClip.results.<set-results>|<set-results>(kotlin.collections.MutableList<clipper2.rectClip.RectClip.OutPt2?>){}[0]
-
-    final fun add(clipper2.core/Point64, kotlin/Boolean = ...): clipper2.rectClip/RectClip.OutPt2? // clipper2.rectClip/RectClip.add|add(clipper2.core.Point64;kotlin.Boolean){}[0]
-    final fun execute(clipper2.core/Paths64, kotlin/Boolean): clipper2.core/Paths64 // clipper2.rectClip/RectClip.execute|execute(clipper2.core.Paths64;kotlin.Boolean){}[0]
-    final fun getNextLocation(clipper2.core/Path64, tangible/RefObject<clipper2.rectClip/RectClip.Location>, tangible/RefObject<kotlin/Int>, kotlin/Int) // clipper2.rectClip/RectClip.getNextLocation|getNextLocation(clipper2.core.Path64;tangible.RefObject<clipper2.rectClip.RectClip.Location>;tangible.RefObject<kotlin.Int>;kotlin.Int){}[0]
-
-    final enum class Location : kotlin/Enum<clipper2.rectClip/RectClip.Location> { // clipper2.rectClip/RectClip.Location|null[0]
-        enum entry BOTTOM // clipper2.rectClip/RectClip.Location.BOTTOM|null[0]
-        enum entry INSIDE // clipper2.rectClip/RectClip.Location.INSIDE|null[0]
-        enum entry LEFT // clipper2.rectClip/RectClip.Location.LEFT|null[0]
-        enum entry RIGHT // clipper2.rectClip/RectClip.Location.RIGHT|null[0]
-        enum entry TOP // clipper2.rectClip/RectClip.Location.TOP|null[0]
-
-        final val entries // clipper2.rectClip/RectClip.Location.entries|#static{}entries[0]
-            final fun <get-entries>(): kotlin.enums/EnumEntries<clipper2.rectClip/RectClip.Location> // clipper2.rectClip/RectClip.Location.entries.<get-entries>|<get-entries>#static(){}[0]
-
-        final fun valueOf(kotlin/String): clipper2.rectClip/RectClip.Location // clipper2.rectClip/RectClip.Location.valueOf|valueOf#static(kotlin.String){}[0]
-        final fun values(): kotlin/Array<clipper2.rectClip/RectClip.Location> // clipper2.rectClip/RectClip.Location.values|values#static(){}[0]
-    }
-
-    final class OutPt2 { // clipper2.rectClip/RectClip.OutPt2|null[0]
-        constructor <init>(clipper2.core/Point64) // clipper2.rectClip/RectClip.OutPt2.<init>|<init>(clipper2.core.Point64){}[0]
-
-        final var edge // clipper2.rectClip/RectClip.OutPt2.edge|{}edge[0]
-            final fun <get-edge>(): kotlin.collections/MutableList<clipper2.rectClip/RectClip.OutPt2?>? // clipper2.rectClip/RectClip.OutPt2.edge.<get-edge>|<get-edge>(){}[0]
-            final fun <set-edge>(kotlin.collections/MutableList<clipper2.rectClip/RectClip.OutPt2?>?) // clipper2.rectClip/RectClip.OutPt2.edge.<set-edge>|<set-edge>(kotlin.collections.MutableList<clipper2.rectClip.RectClip.OutPt2?>?){}[0]
-        final var next // clipper2.rectClip/RectClip.OutPt2.next|{}next[0]
-            final fun <get-next>(): clipper2.rectClip/RectClip.OutPt2? // clipper2.rectClip/RectClip.OutPt2.next.<get-next>|<get-next>(){}[0]
-            final fun <set-next>(clipper2.rectClip/RectClip.OutPt2?) // clipper2.rectClip/RectClip.OutPt2.next.<set-next>|<set-next>(clipper2.rectClip.RectClip.OutPt2?){}[0]
-        final var ownerIdx // clipper2.rectClip/RectClip.OutPt2.ownerIdx|{}ownerIdx[0]
-            final fun <get-ownerIdx>(): kotlin/Int // clipper2.rectClip/RectClip.OutPt2.ownerIdx.<get-ownerIdx>|<get-ownerIdx>(){}[0]
-            final fun <set-ownerIdx>(kotlin/Int) // clipper2.rectClip/RectClip.OutPt2.ownerIdx.<set-ownerIdx>|<set-ownerIdx>(kotlin.Int){}[0]
-        final var prev // clipper2.rectClip/RectClip.OutPt2.prev|{}prev[0]
-            final fun <get-prev>(): clipper2.rectClip/RectClip.OutPt2? // clipper2.rectClip/RectClip.OutPt2.prev.<get-prev>|<get-prev>(){}[0]
-            final fun <set-prev>(clipper2.rectClip/RectClip.OutPt2?) // clipper2.rectClip/RectClip.OutPt2.prev.<set-prev>|<set-prev>(clipper2.rectClip.RectClip.OutPt2?){}[0]
-        final var pt // clipper2.rectClip/RectClip.OutPt2.pt|{}pt[0]
-            final fun <get-pt>(): clipper2.core/Point64 // clipper2.rectClip/RectClip.OutPt2.pt.<get-pt>|<get-pt>(){}[0]
-            final fun <set-pt>(clipper2.core/Point64) // clipper2.rectClip/RectClip.OutPt2.pt.<set-pt>|<set-pt>(clipper2.core.Point64){}[0]
-    }
-
-    final object Companion // clipper2.rectClip/RectClip.Companion|null[0]
+    open fun execute(clipper2.core/Paths64, kotlin/Boolean = ...): clipper2.core/Paths64 // clipper2.rectClip/RectClip.execute|execute(clipper2.core.Paths64;kotlin.Boolean){}[0]
 }
 
 final object /Clipper { // /Clipper|null[0]
@@ -650,11 +615,8 @@ final object /Clipper { // /Clipper|null[0]
     final fun getBounds(clipper2.core/PathD): clipper2.core/RectD // /Clipper.getBounds|getBounds(clipper2.core.PathD){}[0]
     final fun getBounds(clipper2.core/Paths64): clipper2.core/Rect64 // /Clipper.getBounds|getBounds(clipper2.core.Paths64){}[0]
     final fun getBounds(clipper2.core/PathsD): clipper2.core/RectD // /Clipper.getBounds|getBounds(clipper2.core.PathsD){}[0]
-    final fun inflatePaths(clipper2.core/Paths64, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType): clipper2.core/Paths64 // /Clipper.inflatePaths|inflatePaths(clipper2.core.Paths64;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType){}[0]
-    final fun inflatePaths(clipper2.core/Paths64, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType, kotlin/Double): clipper2.core/Paths64 // /Clipper.inflatePaths|inflatePaths(clipper2.core.Paths64;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType;kotlin.Double){}[0]
-    final fun inflatePaths(clipper2.core/PathsD, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType): clipper2.core/PathsD // /Clipper.inflatePaths|inflatePaths(clipper2.core.PathsD;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType){}[0]
-    final fun inflatePaths(clipper2.core/PathsD, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType, kotlin/Double): clipper2.core/PathsD // /Clipper.inflatePaths|inflatePaths(clipper2.core.PathsD;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType;kotlin.Double){}[0]
-    final fun inflatePaths(clipper2.core/PathsD, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType, kotlin/Double, kotlin/Int): clipper2.core/PathsD // /Clipper.inflatePaths|inflatePaths(clipper2.core.PathsD;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType;kotlin.Double;kotlin.Int){}[0]
+    final fun inflatePaths(clipper2.core/Paths64, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType, kotlin/Double = ..., kotlin/Double = ...): clipper2.core/Paths64 // /Clipper.inflatePaths|inflatePaths(clipper2.core.Paths64;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType;kotlin.Double;kotlin.Double){}[0]
+    final fun inflatePaths(clipper2.core/PathsD, kotlin/Double, clipper2.offset/JoinType, clipper2.offset/EndType, kotlin/Double = ..., kotlin/Int = ..., kotlin/Double = ...): clipper2.core/PathsD // /Clipper.inflatePaths|inflatePaths(clipper2.core.PathsD;kotlin.Double;clipper2.offset.JoinType;clipper2.offset.EndType;kotlin.Double;kotlin.Int;kotlin.Double){}[0]
     final fun intersect(clipper2.core/Paths64, clipper2.core/Paths64, clipper2.core/FillRule): clipper2.core/Paths64 // /Clipper.intersect|intersect(clipper2.core.Paths64;clipper2.core.Paths64;clipper2.core.FillRule){}[0]
     final fun intersect(clipper2.core/PathsD, clipper2.core/PathsD, clipper2.core/FillRule, kotlin/Int = ...): clipper2.core/PathsD // /Clipper.intersect|intersect(clipper2.core.PathsD;clipper2.core.PathsD;clipper2.core.FillRule;kotlin.Int){}[0]
     final fun isPositive(clipper2.core/Path64): kotlin/Boolean // /Clipper.isPositive|isPositive(clipper2.core.Path64){}[0]

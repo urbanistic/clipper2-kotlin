@@ -10,7 +10,7 @@ import clipper2.core.JsClassExport
  *
  *
  * When adding paths to a ClipperOffset object via the AddPaths method, the
- * joinType parameter may be any one of these types - Square, Round or Miter.
+ * joinType parameter may be any one of these types - Square, Round, Miter or Bevel.
  *
  */
 @JsClassExport
@@ -34,5 +34,10 @@ enum class JoinType {
      * exceed a given maximum miter distance (relative to the offset distance),
      * these are 'squared' instead.
      */
-    Miter
+    Miter,
+
+    /**
+     * Similar to [Square], but the distance of the cut from the vertex varies with the angle. Simpler and faster.
+     */
+    Bevel
 }
