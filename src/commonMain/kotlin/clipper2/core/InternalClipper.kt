@@ -46,7 +46,17 @@ internal object InternalClipper {
     }
 
     /** Rounds ties to even, as `std::nearbyint` does. */
-    fun roundHalfEven(value: Double): Long = round(value).toLong()
+    fun roundHalfEven(value: Double): Long = rint(value).toLong()
+
+    /**
+     * As `round`, but faster: after adding 1.5 * 2^52 a Double has no bits left for a fraction, so the addition itself
+     * rounds, with ties to even.
+     */
+    fun rint(value: Double): Double =
+        if (value > -RINT_LIMIT && value < RINT_LIMIT) (value + RINT_SHIFT) - RINT_SHIFT else round(value)
+
+    private const val RINT_LIMIT = 2251799813685248.0 // 2^51
+    private const val RINT_SHIFT = 6755399441055744.0 // 1.5 * 2^52
 
     /** Rounds ties away from zero, as `std::round` does. `roundToLong` rounds them up. */
     fun roundHalfAway(value: Double): Long = if (value < 0) -(-value).roundToLong() else value.roundToLong()

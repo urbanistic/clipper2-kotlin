@@ -5,6 +5,7 @@ import clipper2.core.Path64
 import clipper2.core.PathType
 import clipper2.core.Point64
 import clipper2.core.Rect64
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -112,7 +113,26 @@ internal class Active(val localMin: LocalMinima, val windDx: Int, var vertexTop:
 
     /** The x at the current scanline. */
     var currX: Long = bot.x
-    var dx = getDx(bot, top)
+
+    // bot and top again. In JS a Long is a BigInt, and far slower than a Double.
+    var botXd = 0.0
+        private set
+    var botYd = 0.0
+        private set
+    var topXd = 0.0
+        private set
+    var topYd = 0.0
+        private set
+
+    /** The coordinates are so small that a Double holds them and their differences exactly. */
+    var isSmall = false
+        private set
+
+    /** The inverted slope: 0 is vertical, -max points right and +max left. */
+    var dx = 0.0
+        private set
+    var isHorizontal = false
+        private set
     var windCount = 0
 
     /** The winding count of the opposite polytype. */
@@ -139,7 +159,6 @@ internal class Active(val localMin: LocalMinima, val windDx: Int, var vertexTop:
     val isJoined: Boolean get() = joinWith != JoinWith.None
     val isOpenEnd: Boolean get() = vertexTop.isOpenEnd
     val isMaxima: Boolean get() = vertexTop.isMaxima
-    val isHorizontal: Boolean get() = top.y == bot.y
     val isHeadingRightHorz: Boolean get() = dx == -Double.MAX_VALUE
     val isHeadingLeftHorz: Boolean get() = dx == Double.MAX_VALUE
     val nextVertex: Vertex get() = if (windDx > 0) vertexTop.next else vertexTop.prev
@@ -147,8 +166,25 @@ internal class Active(val localMin: LocalMinima, val windDx: Int, var vertexTop:
     /** The top of the alternate edge (ie left or right bound) during edge insertion. */
     val prevPrevVertex: Vertex get() = if (windDx > 0) vertexTop.prev.prev else vertexTop.next.next
 
+    init {
+        updateDx()
+    }
+
+    /** To be called after every change of [bot] or [top]. */
     fun updateDx() {
-        dx = getDx(bot, top)
+        botXd = bot.x.toDouble()
+        botYd = bot.y.toDouble()
+        topXd = top.x.toDouble()
+        topYd = top.y.toDouble()
+        isSmall = abs(botXd) <= SMALL && abs(botYd) <= SMALL && abs(topXd) <= SMALL && abs(topYd) <= SMALL
+        val width = if (isSmall) topXd - botXd else (top.x - bot.x).toDouble()
+        val height = if (isSmall) topYd - botYd else (top.y - bot.y).toDouble()
+        isHorizontal = height == 0.0
+        dx = when {
+            !isHorizontal -> width / height
+            width > 0 -> -Double.MAX_VALUE
+            else -> Double.MAX_VALUE
+        }
     }
 
     fun topX(y: Long): Long = when {
@@ -170,15 +206,8 @@ internal class Active(val localMin: LocalMinima, val windDx: Int, var vertexTop:
     private companion object {
         const val SATURATED = 4611686018427387904.0 // 2^62
 
-        /** The inverted slope: 0 is vertical, -max points right and +max left. */
-        fun getDx(pt1: Point64, pt2: Point64): Double {
-            val dy = (pt2.y - pt1.y).toDouble()
-            return when {
-                dy != 0.0 -> (pt2.x - pt1.x).toDouble() / dy
-                pt2.x > pt1.x -> -Double.MAX_VALUE
-                else -> Double.MAX_VALUE
-            }
-        }
+        /** With this limit, no scanbeam lies 2^50 above an edge's bottom either. */
+        const val SMALL = 281474976710656.0 // 2^48
     }
 }
 
