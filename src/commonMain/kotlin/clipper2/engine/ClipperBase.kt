@@ -38,7 +38,7 @@ abstract class ClipperBase protected constructor() {
     private val intersectList: MutableList<IntersectNode>
     private val vertexList: MutableList<Vertex?>
     private val outrecList: MutableList<OutRec>
-    private val scanlineSet: MutableList<Long>
+    private val scanlineQueue = ScanlineQueue()
     private val horzSegList: MutableList<HorzSegment>
     private val _horzJoinList: MutableList<HorzJoin>
     private var currentLocMin = 0
@@ -307,7 +307,6 @@ abstract class ClipperBase protected constructor() {
         intersectList = mutableListOf<IntersectNode>()
         vertexList = mutableListOf<Vertex?>()
         outrecList = mutableListOf<OutRec>()
-        scanlineSet = mutableListOf()
         horzSegList = mutableListOf<HorzSegment>()
         _horzJoinList = mutableListOf<HorzJoin>()
         preserveCollinear = true
@@ -317,7 +316,7 @@ abstract class ClipperBase protected constructor() {
         while (actives != null) {
             deleteFromAEL(actives)
         }
-        scanlineSet.clear()
+        scanlineQueue.clear()
         disposeIntersectNodes()
         outrecList.clear()
         horzSegList.clear()
@@ -339,29 +338,13 @@ abstract class ClipperBase protected constructor() {
             isSortedMinimaList = true
         }
         for (i in minimaList.indices.reversed()) {
-            scanlineSet.addIfMissingAndSort(minimaList[i].vertex!!.pt.y)
+            scanlineQueue.add(minimaList[i].vertex!!.pt.y)
         }
         currentBotY = 0
         currentLocMin = 0
         actives = null
         sel = null
         succeeded = true
-    }
-
-    @Suppress("unused")
-    @Deprecated("Has been inlined in Java version since function is much simpler")
-    private fun insertScanline(y: Long) {
-        scanlineSet.addIfMissingAndSort(y)
-    }
-
-    @Suppress("unused")
-    @Deprecated("Has been inlined in Java version since function is much simpler")
-    private fun popScanline(): Long {
-        return if (scanlineSet.isEmpty()) {
-            Long.MAX_VALUE
-        } else {
-            scanlineSet.pollLast()
-        }
     }
 
     private fun hasLocMinAtY(y: Long): Boolean {
@@ -752,7 +735,7 @@ abstract class ClipperBase protected constructor() {
                     pushHorz(rightBound)
                 } else {
                     checkJoinRight(rightBound, rightBound.bot!!)
-                    scanlineSet.addIfMissingAndSort(rightBound.top!!.y)
+                    scanlineQueue.add(rightBound.top!!.y)
                 }
             } else if (contributing) {
                 startOpenPath(leftBound, leftBound.bot)
@@ -761,7 +744,7 @@ abstract class ClipperBase protected constructor() {
             if (isHorizontal(leftBound)) {
                 pushHorz(leftBound)
             } else {
-                scanlineSet.addIfMissingAndSort(leftBound.top!!.y)
+                scanlineQueue.add(leftBound.top!!.y)
             }
         } // while (HasLocMinAtY())
     }
@@ -904,7 +887,7 @@ abstract class ClipperBase protected constructor() {
         if (isHorizontal(ae)) {
             return
         }
-        scanlineSet.addIfMissingAndSort(ae.top!!.y)
+        scanlineQueue.add(ae.top!!.y)
         checkJoinLeft(ae, ae.bot!!)
         checkJoinRight(ae, ae.bot!!, true) // (#500)
     }
@@ -1158,10 +1141,10 @@ abstract class ClipperBase protected constructor() {
         fillrule = fillRule
         cliptype = ct
         reset()
-        if (scanlineSet.isEmpty()) {
+        if (scanlineQueue.isEmpty()) {
             return
         }
-        var y: Long = scanlineSet.pollLast()
+        var y: Long = scanlineQueue.popMax()
         while (succeeded) {
             insertLocalMinimaIntoAEL(y)
             var ae: Active? = null
@@ -1175,10 +1158,10 @@ abstract class ClipperBase protected constructor() {
                 horzSegList.clear()
             }
             currentBotY = y // bottom of scanbeam
-            if (scanlineSet.isEmpty()) {
+            if (scanlineQueue.isEmpty()) {
                 break // y new top of scanbeam
             }
-            y = scanlineSet.pollLast()
+            y = scanlineQueue.popMax()
             doIntersections(y)
             doTopOfScanbeam(y)
             val tempOutae2 = OutObject<Active>(null)
