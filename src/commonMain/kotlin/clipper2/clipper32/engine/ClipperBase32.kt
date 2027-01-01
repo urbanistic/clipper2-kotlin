@@ -2049,7 +2049,7 @@ abstract class ClipperBase32 protected constructor() {
     }
 
     fun getBounds(): Rect32 {
-        val bounds = Clipper.InvalidRect32
+        val bounds = Clipper.InvalidRect32.clone()
         for (t in vertexList) {
             var v = t
             do {
@@ -2769,7 +2769,7 @@ abstract class ClipperBase32 protected constructor() {
             if (path.isEmpty()) {
                 return Rect32()
             }
-            val result = Clipper.InvalidRect32
+            val result = Clipper.InvalidRect32.clone()
             for (pt in path) {
                 if (pt.x < result.left) {
                     result.left = pt.x
