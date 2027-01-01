@@ -1,9 +1,6 @@
 package clipper2
 
 import Clipper
-import clipper2.clipper32.core.Path32
-import clipper2.clipper32.core.Paths32
-import clipper2.clipper32.core.Point32
 import clipper2.core.Path64
 import clipper2.core.PathD
 import clipper2.core.Paths64
@@ -44,15 +41,6 @@ class BoundsTest {
         val paths = Clipper.getBounds(PathsD.of(PathD.of(PointD(1.0, 2.0), PointD(3.0, 4.0))))
         assertEquals(sides(1.0, 2.0, 3.0, 4.0), sides(path.left, path.top, path.right, path.bottom))
         assertEquals(sides(1.0, 2.0, 3.0, 4.0), sides(paths.left, paths.top, paths.right, paths.bottom))
-    }
-
-    @Test
-    fun boundsOf32AreIndependent() {
-        Clipper.getBounds(Path32.of(Point32(-1000, -2000), Point32(3000, 4000)))
-        val path = Clipper.getBounds(Path32.of(Point32(1, 2), Point32(3, 4)))
-        val paths = Clipper.getBounds(Paths32.of(Path32.of(Point32(1, 2), Point32(3, 4))))
-        assertEquals(sides(1, 2, 3, 4), sides(path.left, path.top, path.right, path.bottom))
-        assertEquals(sides(1, 2, 3, 4), sides(paths.left, paths.top, paths.right, paths.bottom))
     }
 
     @Test

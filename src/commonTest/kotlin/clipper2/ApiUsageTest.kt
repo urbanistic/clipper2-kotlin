@@ -1,13 +1,6 @@
 package clipper2
 
 import Clipper
-import clipper2.clipper32.core.Path32
-import clipper2.clipper32.core.Paths32
-import clipper2.clipper32.core.Point32
-import clipper2.clipper32.core.Rect32
-import clipper2.clipper32.engine.Clipper32
-import clipper2.clipper32.engine.PolyTree32
-import clipper2.clipper32.offset.ClipperOffset32
 import clipper2.core.ClipType
 import clipper2.core.FillRule
 import clipper2.core.Path64
@@ -46,9 +39,6 @@ class ApiUsageTest {
     private val b64 = Paths64.of(Clipper.makePath(longArrayOf(50, 50, 150, 50, 150, 150, 50, 150)))
     private val aD = PathsD.of(Clipper.makePath(doubleArrayOf(0.0, 0.0, 10.5, 0.0, 10.5, 10.0, 0.0, 10.0)))
     private val bD = PathsD.of(Clipper.makePath(doubleArrayOf(5.5, 5.0, 15.0, 5.0, 15.0, 15.0, 5.5, 15.0)))
-
-    private fun square32(from: Int, to: Int): Path32 =
-        Path32.of(Point32(from, from), Point32(to, from), Point32(to, to), Point32(from, to))
 
     private fun assertArea(expected: Double, actual: Double, tolerance: Double = 1e-6) {
         assertTrue(abs(expected - abs(actual)) <= tolerance, "expected area $expected but was $actual")
@@ -262,30 +252,5 @@ class ApiUsageTest {
         assertEquals(PointD(2.0, 2.0), PathD.ofPath64(path)[1])
         assertEquals(2, Path64.ofPathD(PathD.ofPath64(path)).size)
         assertEquals(1, Paths64.of(path).size)
-    }
-
-    @Test
-    fun clipper32() {
-        val subject = Paths32.of(square32(0, 100))
-        val clip = Paths32.of(square32(50, 150))
-        val clipper = Clipper32()
-        clipper.addSubjects(subject)
-        clipper.addClips(clip)
-        val closed = Paths32()
-        assertTrue(clipper.execute(ClipType.Union, FillRule.NonZero, closed))
-        assertArea(17500.0, Clipper.area(closed))
-        val tree = PolyTree32()
-        assertTrue(clipper.execute(ClipType.Union, FillRule.NonZero, tree))
-        assertArea(17500.0, tree.area())
-        assertArea(17500.0, Clipper.area(Clipper.polyTreeToPaths32(tree)))
-
-        val offset = ClipperOffset32()
-        offset.addPaths(subject, JoinType.Miter, EndType.Polygon)
-        val solution = Paths32()
-        offset.execute(10.0, solution)
-        assertArea(14400.0, Clipper.area(solution))
-
-        assertArea(2500.0, Clipper.area(Clipper.executeRectClip(Rect32(50, 50, 200, 200), subject)))
-        assertEquals(PointInPolygonResult.IsInside, Clipper.pointInPolygon(Point32(5, 5), subject[0]))
     }
 }
