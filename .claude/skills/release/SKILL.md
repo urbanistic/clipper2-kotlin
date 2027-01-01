@@ -7,7 +7,8 @@ description: Prepare or publish a release of clipper2-kotlin. Use when the versi
 
 **Publish, tag and push only when the maintainer asks for exactly that.** A published version can't be changed.
 
-1. Set `version` in `build.gradle.kts` and in `Readme.md`. The first two numbers follow Clipper2.
+1. Set `version` in `build.gradle.kts` and in `Readme.md`. It is the version of the C++ that we
+   match, as in `clipper.version.h`. A release of our own in between gets a fourth number: 3.0.0.1.
 2. In `CHANGELOG.md`, replace "not released yet" with the date.
 3. Run `./gradlew check` on Windows, see the skill `build-and-test`.
 4. Try the release without publishing: `./gradlew publishToMavenLocal -Dmaven.repo.local=<empty folder>`. Look at the files
