@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 (not released yet)
+## 3.0.0 (2027-01-02)
 
 The port now matches Clipper2 3.0.0 plus the 15 fixes up to `f7b9c8b`. Code for 1.2.29 that only uses the API still compiles,
 except where it uses something listed here as removed, but many results change. **Check these first:**
