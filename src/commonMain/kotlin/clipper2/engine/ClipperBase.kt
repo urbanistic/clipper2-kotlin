@@ -6,22 +6,21 @@ import Clipper
 import Clipper.perpendicDistFromLineSqrd
 import clipper2.core.ClipType
 import clipper2.core.FillRule
-import clipper2.core.InternalClipper.crossProduct
+import clipper2.core.InternalClipper.crossProductSign
 import clipper2.core.InternalClipper.dotProduct
 import clipper2.core.InternalClipper.getClosestPtOnSegment
-import clipper2.core.InternalClipper.getIntersectPoint
-import clipper2.core.InternalClipper.getIntersectPt
+import clipper2.core.InternalClipper.getLineIntersectPt
+import clipper2.core.InternalClipper.isCollinear
+import clipper2.core.InternalClipper.roundHalfEven
 import clipper2.core.InternalClipper.segsIntersect
 import clipper2.core.Path64
 import clipper2.core.PathType
 import clipper2.core.Paths64
 import clipper2.core.Point64
-import clipper2.core.PointD
 import clipper2.core.Rect64
-import tangible.OutObject
-import tangible.RefObject
 import kotlin.math.abs
-import kotlin.math.roundToLong
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Subject and Clip paths are passed to a Clipper object via AddSubject,
@@ -29,134 +28,49 @@ import kotlin.math.roundToLong
  * calling Execute. And Execute can be called multiple times (ie with different
  * ClipTypes & FillRules) without having to reload these paths.
  */
-abstract class ClipperBase protected constructor() {
-    private var cliptype = ClipType.None
-    private var fillrule = FillRule.EvenOdd
+abstract class ClipperBase internal constructor() {
+    private var clipType = ClipType.None
+    private var fillRule = FillRule.EvenOdd
+    private var usingPolytree = false
+
+    /** The bottom of the scanbeam. */
+    private var botY = 0L
+
+    /** Scanbeams at or below this y lie within 2^50 of every edge's bottom, where topX stays within the edge. */
+    private var deepY = 0L
+
+    /** Every active edge's currX is at the top of the scanbeam already. Only valid right after [doIntersections]. */
+    private var isCurrXAtTop = false
+
+    /** The first edge of the AEL. */
     private var actives: Active? = null
-    private var sel: Active? = null
-    private val minimaList: MutableList<LocalMinima>
-    private val intersectList: MutableList<IntersectNode>
-    private val vertexList: MutableList<Vertex?>
-    private val outrecList: MutableList<OutRec>
-    private val scanlineQueue = ScanlineQueue()
-    private val horzSegList: MutableList<HorzSegment>
-    private val _horzJoinList: MutableList<HorzJoin>
+
+    /** The first horizontal waiting to be processed. */
+    private var horizontals: Active? = null
+
+    /** The first edge ending at the top of the scanbeam, if [isCurrXAtTop]. */
+    private var topEdges: Active? = null
+    private val minimaList = mutableListOf<LocalMinima>()
+    private var isMinimaListSorted = false
     private var currentLocMin = 0
-    private var currentBotY: Long = 0
-    private var isSortedMinimaList = false
+    private val vertexList = mutableListOf<Vertex>()
+    private val scanlines = ScanlineQueue()
+    private val intersectList = mutableListOf<IntersectNode>()
+
+    /** Indexed by AEL position, though only the slots of [selWindows] are used. */
+    private var selOrder = arrayOfNulls<Active>(0)
+    private val selWindows = mutableListOf<SelWindow>()
+    private val outrecList = mutableListOf<OutRec>()
+    private val horzSegList = mutableListOf<HorzSegment>()
+    private val horzJoinList = mutableListOf<HorzJoin>()
     private var hasOpenPaths = false
-    var usingPolytree = false
-    var succeeded = false
 
-    class ClipperEngine {
-        companion object {
-            private fun addLocMin(
-                vert: Vertex?,
-                polytype: PathType,
-                isOpen: Boolean,
-                minimaList: MutableList<LocalMinima>
-            ) {
-                // make sure the vertex is added only once ...
-                if (vert!!.flags and VertexFlags.LocalMin != VertexFlags.None) {
-                    return
-                }
-                vert.flags = vert.flags or VertexFlags.LocalMin
-                val lm = LocalMinima(vert, polytype, isOpen)
-                minimaList.add(lm)
-            }
+    /** For tests: 0 always uses the [StripeIndex], Int.MAX_VALUE never does. */
+    internal var pipIndexThreshold = 64
 
-            fun addPathsToVertexList(
-                paths: Paths64,
-                polytype: PathType,
-                isOpen: Boolean,
-                minimaList: MutableList<LocalMinima>,
-                vertexList: MutableList<Vertex?>
-            ) {
-                for (path in paths) {
-                    var v0: Vertex? = null
-                    var prevV: Vertex? = null
-                    var currV: Vertex?
-                    for (pt in path) {
-                        if (v0 == null) {
-                            v0 = Vertex(pt, VertexFlags.None, null)
-                            vertexList.add(v0)
-                            prevV = v0
-                        } else if (prevV!!.pt.opNotEquals(pt)) { // ie skips duplicates
-                            currV = Vertex(pt, VertexFlags.None, prevV)
-                            vertexList.add(currV)
-                            prevV.next = currV
-                            prevV = currV
-                        }
-                    }
-                    if (prevV?.prev == null) {
-                        continue
-                    }
-                    if (!isOpen && v0!!.pt.opEquals(prevV.pt)) {
-                        prevV = prevV.prev
-                    }
-                    prevV!!.next = v0
-                    v0!!.prev = prevV
-                    if (!isOpen && prevV === prevV.next) {
-                        continue
-                    }
-
-                    // OK, we have a valid path
-                    var goingup: Boolean
-                    var goingup0: Boolean
-                    if (isOpen) {
-                        currV = v0.next
-                        while (v0 !== currV && currV!!.pt.y == v0.pt.y) {
-                            currV = currV.next
-                        }
-                        goingup = currV.pt.y <= v0.pt.y
-                        if (goingup) {
-                            v0.flags = VertexFlags.OpenStart
-                            addLocMin(v0, polytype, true, minimaList)
-                        } else {
-                            v0.flags = VertexFlags.OpenStart or VertexFlags.LocalMax
-                        }
-                    } else { // closed path
-                        prevV = v0.prev
-                        while (v0 != prevV && prevV!!.pt.y == v0.pt.y) {
-                            prevV = prevV.prev
-                        }
-                        if (v0 == prevV) {
-                            continue // only open paths can be completely flat
-                        }
-                        goingup = prevV.pt.y > v0.pt.y
-                    }
-                    goingup0 = goingup
-                    prevV = v0
-                    currV = v0.next
-                    while (v0 != currV) {
-                        if (currV!!.pt.y > prevV!!.pt.y && goingup) {
-                            prevV.flags = prevV.flags or VertexFlags.LocalMax
-                            goingup = false
-                        } else if (currV.pt.y < prevV.pt.y && !goingup) {
-                            goingup = true
-                            addLocMin(prevV, polytype, isOpen, minimaList)
-                        }
-                        prevV = currV
-                        currV = currV.next
-                    }
-                    if (isOpen) {
-                        prevV!!.flags = prevV.flags or VertexFlags.OpenEnd
-                        if (goingup) {
-                            prevV.flags = prevV.flags or VertexFlags.LocalMax
-                        } else {
-                            addLocMin(prevV, polytype, isOpen, minimaList)
-                        }
-                    } else if (goingup != goingup0) {
-                        if (goingup0) {
-                            addLocMin(prevV, polytype, false, minimaList)
-                        } else {
-                            prevV!!.flags = prevV.flags or VertexFlags.LocalMax
-                        }
-                    }
-                }
-            }
-        }
-    }
+    /** Whether the last operation succeeded. */
+    var succeeded = true
+        internal set
 
     /**
      * When adjacent edges are collinear in closed path solutions, the common vertex
@@ -167,220 +81,12 @@ abstract class ClipperBase protected constructor() {
      * spike will be removed irrespective of the PreserveCollinear setting. This
      * property is enabled by default.
      */
-    var preserveCollinear = false
+    var preserveCollinear = true
     var reverseSolution = false
 
-    /**
-     * Path data structure for clipping solutions.
-     */
-    class OutRec {
-        var idx = 0
-
-        var owner: OutRec? = null
-
-        var frontEdge: Active? = null
-
-        var backEdge: Active? = null
-
-        var pts: OutPt? = null
-
-        var polypath: PolyPathBase? = null
-        var bounds = Rect64()
-        var path = Path64()
-        var isOpen = false
-
-        var splits: MutableList<Int>? = null
-    }
-
-    private class HorzSegSorter : Comparator<HorzSegment?> {
-        override fun compare(a: HorzSegment?, b: HorzSegment?): Int {
-            if (a == null || b == null) {
-                return 0
-            }
-            return if (a.rightOp == null) {
-                if (b.rightOp == null) 0 else 1
-            } else if (b.rightOp == null) {
-                -1
-            } else {
-                a.leftOp!!.pt.x.compareTo(b.leftOp!!.pt.x)
-            }
-        }
-    }
-
-    class HorzSegment(var leftOp: OutPt?) {
-        var rightOp: OutPt? = null
-        var leftToRight = true
-    }
-
-    private class HorzJoin(var op1: OutPt, var op2: OutPt)
-
-    class Active {
-        var bot: Point64? = null
-        var top: Point64? = null
-        var curX: Long = 0 // current (updated at every new scanline)
-        var dx = 0.0
-        var windDx = 0 // 1 or -1 depending on winding direction
-        var windCount = 0
-        var windCount2 = 0 // winding count of the opposite polytype
-
-        var outrec: OutRec? = null
-
-        // AEL: 'active edge list' (Vatti's AET - active edge table)
-        // a linked list of all edges (from left to right) that are present
-        // (or 'active') within the current scanbeam (a horizontal 'beam' that
-        // sweeps from bottom to top over the paths in the clipping operation).
-        var prevInAEL: Active? = null
-
-        var nextInAEL: Active? = null
-
-        // SEL: 'sorted edge list' (Vatti's ST - sorted table)
-        // linked list used when sorting edges into their new positions at the
-        // top of scanbeams, but also (re)used to process horizontals.
-        var prevInSEL: Active? = null
-
-        var nextInSEL: Active? = null
-
-        var jump: Active? = null
-
-        var vertexTop: Vertex? = null
-        var localMin: LocalMinima = LocalMinima() // the bottom of an edge 'bound' (also Vatti)
-        var isLeftBound = false
-        var joinWith = JoinWith.None
-    }
-
-    /**
-     * Vertex data structure for clipping solutions
-     */
-    class OutPt(pt: Point64?, outrec: OutRec?) {
-        var pt: Point64
-
-        var next: OutPt
-        var prev: OutPt?
-        var outrec: OutRec?
-
-        var horz: HorzSegment?
-
-        init {
-            this.pt = pt!!
-            this.outrec = outrec
-            next = this
-            prev = this
-            horz = null
-        }
-    }
-
-    enum class JoinWith {
-        None,
-        Left,
-        Right
-    }
-
-    internal enum class HorzPosition {
-        Bottom,
-        Middle,
-        Top
-    }
-
-    /**
-     * A structure representing 2 intersecting edges. Intersections must be sorted
-     * so they are processed from the largest y coordinates to the smallest while
-     * keeping edges adjacent.
-     */
-    internal class IntersectNode(val pt: Point64, val edge1: Active?, val edge2: Active?)
-
-    /**
-     * Vertex: a pre-clipping data structure. It is used to separate polygons into
-     * ascending and descending 'bounds' (or sides) that start at local minima and
-     * ascend to a local maxima, before descending again.
-     */
-    class Vertex(pt: Point64, flags: Int, prev: Vertex?) {
-        var pt = Point64()
-
-        var next: Vertex?
-
-        var prev: Vertex?
-        var flags: Int
-
-        init {
-            this.pt = pt
-            this.flags = flags
-            next = null
-            this.prev = prev
-        }
-    }
-
-    internal object VertexFlags {
-        const val None = 0
-        const val OpenStart = 1
-        const val OpenEnd = 2
-        const val LocalMax = 4
-        const val LocalMin = 8
-    }
-
-    init {
-        minimaList = mutableListOf<LocalMinima>()
-        intersectList = mutableListOf<IntersectNode>()
-        vertexList = mutableListOf<Vertex?>()
-        outrecList = mutableListOf<OutRec>()
-        horzSegList = mutableListOf<HorzSegment>()
-        _horzJoinList = mutableListOf<HorzJoin>()
-        preserveCollinear = true
-    }
-
-    protected fun clearSolutionOnly() {
-        while (actives != null) {
-            deleteFromAEL(actives)
-        }
-        scanlineQueue.clear()
-        disposeIntersectNodes()
-        outrecList.clear()
-        horzSegList.clear()
-        _horzJoinList.clear()
-    }
-
-    fun clear() {
-        clearSolutionOnly()
-        minimaList.clear()
-        vertexList.clear()
-        currentLocMin = 0
-        isSortedMinimaList = false
-        hasOpenPaths = false
-    }
-
-    protected fun reset() {
-        if (!isSortedMinimaList) {
-            minimaList.sortWith { locMin1: LocalMinima, locMin2: LocalMinima ->
-                locMin2.vertex!!.pt.y.compareTo(locMin1.vertex!!.pt.y)
-            }
-            isSortedMinimaList = true
-        }
-        for (i in minimaList.indices.reversed()) {
-            scanlineQueue.add(minimaList[i].vertex!!.pt.y)
-        }
-        currentBotY = 0
-        currentLocMin = 0
-        actives = null
-        sel = null
-        succeeded = true
-    }
-
-    private fun hasLocMinAtY(y: Long): Boolean {
-        return currentLocMin < minimaList.size && minimaList[currentLocMin].vertex!!.pt.y == y
-    }
-
-    private fun popLocalMinima(): LocalMinima {
-        return minimaList[currentLocMin++]
-    }
-
-    private fun addLocMin(vert: Vertex?, polytype: PathType, isOpen: Boolean) {
-        // make sure the vertex is added only once ...
-        if (vert!!.flags and VertexFlags.LocalMin != VertexFlags.None) {
-            return
-        }
-        vert.flags = vert.flags or VertexFlags.LocalMin
-        val lm = LocalMinima(vert, polytype, isOpen)
-        minimaList.add(lm)
-    }
+    // ---------------------------------------------------------------------------------------------------------------
+    // Input
+    // ---------------------------------------------------------------------------------------------------------------
 
     fun addSubject(path: Path64) {
         addPath(path, PathType.Subject)
@@ -416,2416 +122,1642 @@ abstract class ClipperBase protected constructor() {
     }
 
     open fun addPath(path: Path64, polytype: PathType, isOpen: Boolean = false) {
-        val tmp = Paths64()
-        tmp.add(path)
-        addPaths(tmp, polytype, isOpen)
+        addPaths(Paths64.of(path), polytype, isOpen)
     }
 
     open fun addPaths(paths: Paths64, polytype: PathType, isOpen: Boolean = false) {
-        if (isOpen) {
-            hasOpenPaths = true
-        }
-        isSortedMinimaList = false
-        ClipperEngine.addPathsToVertexList(paths, polytype, isOpen, minimaList, vertexList)
+        if (isOpen) hasOpenPaths = true
+        isMinimaListSorted = false
+        addPathsToVertexList(paths, polytype, isOpen, minimaList, vertexList)
     }
 
     fun addReuseableData(reuseableData: ReuseableDataContainer64) {
-        if (reuseableData.minimaList.isEmpty()) return
-        // nb: reuseableData will continue to own the vertices, so it's important
-        // that the reuseableData object isn't destroyed before the Clipper object
-        // that's using the data.
-        isSortedMinimaList = false
-        for (lm in reuseableData.minimaList) {
-            minimaList.add(LocalMinima(lm.vertex, lm.polytype, lm.isOpen))
-            if (lm.isOpen) hasOpenPaths = true
+        isMinimaListSorted = false
+        minimaList.addAll(reuseableData.minimaList)
+        vertexList.addAll(reuseableData.vertexList)
+        if (reuseableData.minimaList.any { it.isOpen }) hasOpenPaths = true
+    }
+
+    /** The bounds of all paths that were added. */
+    fun getBounds(): Rect64 {
+        if (vertexList.isEmpty()) return Rect64()
+        return Rect64(
+            vertexList.minOf { it.pt.x },
+            vertexList.minOf { it.pt.y },
+            vertexList.maxOf { it.pt.x },
+            vertexList.maxOf { it.pt.y }
+        )
+    }
+
+    /** Removes all paths. */
+    fun clear() {
+        cleanUp()
+        minimaList.clear()
+        vertexList.clear()
+        currentLocMin = 0
+        isMinimaListSorted = false
+        hasOpenPaths = false
+    }
+
+    /** Drops what an operation leaves behind, but keeps the added paths. */
+    private fun cleanUp() {
+        actives = null
+        horizontals = null
+        topEdges = null
+        scanlines.clear()
+        intersectList.clear()
+        selOrder = arrayOfNulls(0)
+        selWindows.clear()
+        outrecList.clear()
+        horzSegList.clear()
+        horzJoinList.clear()
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Execution
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** Runs the operation and, if it succeeds, [build] to collect the solution. */
+    internal fun execute(clipType: ClipType, fillRule: FillRule, usingPolytree: Boolean, build: () -> Unit): Boolean {
+        this.clipType = clipType
+        this.fillRule = fillRule
+        this.usingPolytree = usingPolytree
+        try {
+            sweep()
+            if (succeeded) build()
+        } catch (e: Exception) {
+            succeeded = false
+        } finally {
+            cleanUp()
+        }
+        return succeeded
+    }
+
+    private fun sweep() {
+        reset()
+        if (clipType == ClipType.None || !hasScanline()) return
+        var y = popScanline()
+        deepY = y - (1L shl 50)
+        while (succeeded) {
+            insertLocalMinimaIntoAEL(y)
+            doHorizontals()
+            if (horzSegList.isNotEmpty()) {
+                convertHorzSegsToJoins()
+                horzSegList.clear()
+            }
+            botY = y
+            if (!hasScanline()) break
+            y = popScanline() // the top of the scanbeam
+            doIntersections(y)
+            doTopOfScanbeam(y)
+            doHorizontals()
+        }
+        if (succeeded) processHorzJoins()
+    }
+
+    private fun reset() {
+        if (!isMinimaListSorted) {
+            // the order of equal ones matters, and sortWith is stable (#594)
+            minimaList.sortWith { a, b ->
+                val order = b.vertex.pt.y.compareTo(a.vertex.pt.y)
+                if (order != 0) order else a.vertex.pt.x.compareTo(b.vertex.pt.x)
+            }
+            isMinimaListSorted = true
+        }
+        currentLocMin = 0
+        actives = null
+        horizontals = null
+        succeeded = true
+    }
+
+    private fun hasScanline(): Boolean = currentLocMin < minimaList.size || !scanlines.isEmpty()
+
+    /**
+     * Returns the next scanline: the top of the queue or the y of the next local minimum, which is never in the queue. That
+     * minimum stays pending until [insertLocalMinimaIntoAEL].
+     */
+    private fun popScanline(): Long {
+        if (currentLocMin < minimaList.size) {
+            val y = minimaList[currentLocMin].vertex.pt.y
+            if (scanlines.isEmpty() || scanlines.max < y) return y
+        }
+        return scanlines.popMax()
+    }
+
+    private fun popLocalMinima(y: Long): LocalMinima? {
+        if (currentLocMin == minimaList.size || minimaList[currentLocMin].vertex.pt.y != y) return null
+        return minimaList[currentLocMin++]
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Winding counts
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** The winding count as if the fill rule were positive. */
+    private fun normalize(windCount: Int): Int = when (fillRule) {
+        FillRule.EvenOdd, FillRule.NonZero -> abs(windCount)
+        FillRule.Positive -> windCount
+        FillRule.Negative -> -windCount
+    }
+
+    private fun isContributingClosed(e: Active): Boolean {
+        if (fillRule != FillRule.EvenOdd && normalize(e.windCount) != 1) return false
+        val isInOther = normalize(e.windCount2) > 0
+        return when (clipType) {
+            ClipType.Intersection -> isInOther
+            ClipType.Union -> !isInOther
+            ClipType.Difference -> isInOther != (e.polytype == PathType.Subject)
+            ClipType.Xor -> true
+            ClipType.None -> false
         }
     }
 
-    private fun isContributingClosed(ae: Active?): Boolean {
-        when (fillrule) {
-            FillRule.Positive -> if (ae!!.windCount != 1) {
-                return false
-            }
-
-            FillRule.Negative -> if (ae!!.windCount != -1) {
-                return false
-            }
-
-            FillRule.NonZero -> if (abs(ae!!.windCount) != 1) {
-                return false
-            }
-
-            FillRule.EvenOdd -> {}
-        }
-        return when (cliptype) {
-            ClipType.Intersection -> when (fillrule) {
-                FillRule.Positive -> ae!!.windCount2 > 0
-                FillRule.Negative -> ae!!.windCount2 < 0
-                else -> ae!!.windCount2 != 0
-            }
-
-            ClipType.Union -> when (fillrule) {
-                FillRule.Positive -> ae!!.windCount2 <= 0
-                FillRule.Negative -> ae!!.windCount2 >= 0
-                else -> ae!!.windCount2 == 0
-            }
-
-            ClipType.Difference -> {
-                val result: Boolean
-                result = when (fillrule) {
-                    FillRule.Positive -> ae!!.windCount2 <= 0
-                    FillRule.Negative -> ae!!.windCount2 >= 0
-                    else -> ae!!.windCount2 == 0
-                }
-                getPolyType(ae) === PathType.Subject == result
-            }
-
-            ClipType.Xor -> true // XOr is always contributing unless open
-            else -> false
-        }
-    }
-
-    private fun isContributingOpen(ae: Active?): Boolean {
-        val isInClip: Boolean
-        val isInSubj: Boolean
-        when (fillrule) {
-            FillRule.Positive -> {
-                isInSubj = ae!!.windCount > 0
-                isInClip = ae.windCount2 > 0
-            }
-
-            FillRule.Negative -> {
-                isInSubj = ae!!.windCount < 0
-                isInClip = ae.windCount2 < 0
-            }
-
-            else -> {
-                isInSubj = ae!!.windCount != 0
-                isInClip = ae.windCount2 != 0
-            }
-        }
-        return when (cliptype) {
+    private fun isContributingOpen(e: Active): Boolean {
+        val isInClip = normalize(e.windCount2) > 0
+        val isInSubject = normalize(e.windCount) > 0
+        return when (clipType) {
             ClipType.Intersection -> isInClip
-            ClipType.Union -> !isInSubj && !isInClip
+            ClipType.Union -> !isInSubject && !isInClip
             else -> !isInClip
         }
     }
 
-    private fun setWindCountForClosedPathEdge(ae: Active?) {
-        /*
-         * Wind counts refer to polygon regions not edges, so here an edge's WindCnt
-         * indicates the higher of the wind counts for the two regions touching the
-         * edge. (nb: Adjacent regions can only ever have their wind counts differ by
-         * one. Also, open paths have no meaningful wind directions or counts.)
-         */
-        var ae2 = ae!!.prevInAEL
+    /**
+     * Wind counts refer to polygon regions not edges, so here an edge's windCount indicates the higher of the wind counts
+     * for the two regions touching the edge. (NB Adjacent regions can only ever have their wind counts differ by one. Also,
+     * open paths have no meaningful wind directions or counts.)
+     */
+    private fun setWindCountForClosedPathEdge(e: Active) {
         // find the nearest closed path edge of the same PolyType in AEL (heading left)
-        val pt = getPolyType(ae)
-        while (ae2 != null && (getPolyType(ae2) !== pt || isOpen(ae2))) {
-            ae2 = ae2.prevInAEL
-        }
-        if (ae2 == null) {
-            ae.windCount = ae.windDx
-            ae2 = actives
-        } else if (fillrule === FillRule.EvenOdd) {
-            ae.windCount = ae.windDx
-            ae.windCount2 = ae2.windCount2
-            ae2 = ae2.nextInAEL
+        val polytype = e.polytype
+        var e2 = e.prevInAEL
+        while (e2 != null && (e2.polytype != polytype || e2.isOpen)) e2 = e2.prevInAEL
+
+        if (e2 == null) {
+            e.windCount = e.windDx
+            e2 = actives
         } else {
-            // NonZero, positive, or negative filling here ...
-            // when e2's WindCnt is in the SAME direction as its WindDx,
-            // then polygon will fill on the right of 'e2' (and 'e' will be inside)
-            // nb: neither e2.WindCnt nor e2.WindDx should ever be 0.
-            if (ae2.windCount * ae2.windDx < 0) {
-                // opposite directions so 'ae' is outside 'ae2' ...
-                if (abs(ae2.windCount) > 1) {
-                    // outside prev poly but still inside another.
-                    if (ae2.windDx * ae.windDx < 0) {
-                        // reversing direction so use the same WC
-                        ae.windCount = ae2.windCount
-                    } else {
-                        // otherwise keep 'reducing' the WC by 1 (i.e. towards 0) ...
-                        ae.windCount = ae2.windCount + ae.windDx
-                    }
-                } else {
-                    // now outside all polys of same polytype so set own WC ...
-                    ae.windCount = if (isOpen(ae)) 1 else ae.windDx
+            e.windCount = when {
+                fillRule == FillRule.EvenOdd -> e.windDx
+                // NonZero, positive, or negative filling from here on. If an edge's windCount is in the same direction as
+                // its windDx, then the polygon filling is on its right. Neither is ever 0.
+                e2.windCount * e2.windDx < 0 -> when { // opposite directions so e is outside e2
+                    // now outside all polys of same polytype so set own count
+                    abs(e2.windCount) <= 1 -> e.windDx
+                    // outside the previous poly but still inside another. When reversing direction use the same count,
+                    // otherwise keep reducing it by 1 (ie towards 0)
+                    e2.windDx * e.windDx < 0 -> e2.windCount
+                    else -> e2.windCount + e.windDx
                 }
-            } else {
-                // 'ae' must be inside 'ae2'
-                if (ae2.windDx * ae.windDx < 0) {
-                    // reversing direction so use the same WC
-                    ae.windCount = ae2.windCount
-                } else {
-                    // otherwise keep 'increasing' the WC by 1 (i.e. away from 0) ...
-                    ae.windCount = ae2.windCount + ae.windDx
-                }
+                // e must be inside e2. When reversing direction use the same count, otherwise increase it by 1 (ie away
+                // from 0)
+                e2.windDx * e.windDx < 0 -> e2.windCount
+                else -> e2.windCount + e.windDx
             }
-            ae.windCount2 = ae2.windCount2
-            ae2 = ae2.nextInAEL // i.e. get ready to calc WindCnt2
+            e.windCount2 = e2.windCount2
+            e2 = e2.nextInAEL // ie get ready to calc windCount2
         }
 
-        // update windCount2 ...
-        if (fillrule === FillRule.EvenOdd) {
-            while (ae2 != ae) {
-                if (getPolyType(ae2!!) !== pt && !isOpen(ae2)) {
-                    ae.windCount2 = if (ae.windCount2 == 0) 1 else 0
+        while (e2 !== e) {
+            if (e2!!.polytype != polytype && !e2.isOpen) {
+                if (fillRule == FillRule.EvenOdd) {
+                    e.windCount2 = if (e.windCount2 == 0) 1 else 0
+                } else {
+                    e.windCount2 += e2.windDx
                 }
-                ae2 = ae2!!.nextInAEL
             }
+            e2 = e2.nextInAEL
+        }
+    }
+
+    private fun setWindCountForOpenPathEdge(e: Active) {
+        var e2 = actives
+        while (e2 !== e) {
+            val count = if (fillRule == FillRule.EvenOdd) 1 else e2!!.windDx
+            if (e2!!.polytype == PathType.Clip) {
+                e.windCount2 += count
+            } else if (!e2.isOpen) {
+                e.windCount += count
+            }
+            e2 = e2.nextInAEL
+        }
+        if (fillRule == FillRule.EvenOdd) {
+            e.windCount = e.windCount and 1
+            e.windCount2 = e.windCount2 and 1
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The active edge list
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private fun isValidAelOrder(resident: Active, newcomer: Active): Boolean {
+        if (newcomer.currX != resident.currX) return newcomer.currX > resident.currX
+
+        // get the turning direction resident.top, newcomer.bot, newcomer.top
+        var d = crossProductSign(resident.top, newcomer.bot, newcomer.top)
+        if (d != 0) return d < 0
+
+        // the resident's top is on the newcomer's line, so the resident stays on its bot's side of that line, and that
+        // side gives their order where the rounded currX hides it
+        d = crossProductSign(resident.bot, newcomer.bot, newcomer.top)
+        if (d != 0) return d < 0
+
+        // edges must be collinear to get here. For starting open paths, place them according to the direction they're
+        // about to turn
+        if (!resident.isMaxima && resident.top.y > newcomer.top.y) {
+            return crossProductSign(newcomer.bot, resident.top, resident.nextVertex.pt) <= 0
+        }
+        if (!newcomer.isMaxima && newcomer.top.y > resident.top.y) {
+            return crossProductSign(newcomer.bot, newcomer.top, newcomer.nextVertex.pt) >= 0
+        }
+
+        val y = newcomer.bot.y
+        val newcomerIsLeft = newcomer.isLeftBound
+        if (resident.bot.y != y || resident.localMin.vertex.pt.y != y) return newcomerIsLeft
+        // resident must also have just been inserted
+        if (resident.isLeftBound != newcomerIsLeft) return newcomerIsLeft
+        if (isCollinear(resident.prevPrevVertex.pt, resident.bot, resident.top)) return true
+        // compare turning direction of the alternate bound
+        val turn = crossProductSign(resident.prevPrevVertex.pt, newcomer.bot, newcomer.prevPrevVertex.pt)
+        return (turn > 0) == newcomerIsLeft
+    }
+
+    /**
+     * @param finger the left bound inserted just before e at the same y. The scan resumes there when it and its predecessor
+     * lie strictly left of e, since only a skipped join partner can precede the finger with a larger currX.
+     */
+    private fun insertLeftEdge(e: Active, finger: Active?) {
+        val first = actives
+        if (first == null || !isValidAelOrder(first, e)) {
+            e.prevInAEL = null
+            e.nextInAEL = first
+            first?.prevInAEL = e
+            actives = e
+            return
+        }
+        var e2: Active = first
+        if (finger != null && finger.currX < e.currX && finger.prevInAEL.let { it == null || it.currX < e.currX }) {
+            e2 = finger
+        }
+        while (true) {
+            val next = e2.nextInAEL
+            if (next == null || !isValidAelOrder(next, e)) break
+            e2 = next
+        }
+        if (e2.joinWith == JoinWith.Right) e2 = e2.nextInAEL!!
+        insertRightEdge(e2, e)
+    }
+
+    /** Inserts e2 after e. */
+    private fun insertRightEdge(e: Active, e2: Active) {
+        e2.nextInAEL = e.nextInAEL
+        e.nextInAEL?.prevInAEL = e2
+        e2.prevInAEL = e
+        e.nextInAEL = e2
+    }
+
+    /** e1 must be immediately to the left of e2. */
+    private fun swapPositionsInAEL(e1: Active, e2: Active) {
+        val next = e2.nextInAEL
+        next?.prevInAEL = e1
+        val prev = e1.prevInAEL
+        prev?.nextInAEL = e2
+        e2.prevInAEL = prev
+        e2.nextInAEL = e1
+        e1.prevInAEL = e2
+        e1.nextInAEL = next
+        if (prev == null) actives = e2
+    }
+
+    private fun isDeleted(e: Active): Boolean = e.prevInAEL == null && e.nextInAEL == null && e !== actives
+
+    private fun deleteFromAEL(e: Active) {
+        if (isDeleted(e)) return
+        val prev = e.prevInAEL
+        val next = e.nextInAEL
+        if (prev != null) prev.nextInAEL = next else actives = next
+        next?.prevInAEL = prev
+        e.prevInAEL = null // so that a repeat call still sees the edge as deleted
+        e.nextInAEL = null
+    }
+
+    /**
+     * True when a local minimum's right bound belongs on its left. Bounds with equal dx share topX until one ends. If both
+     * are narrower than 2^49, the other's topX there is within 1/4 of exact before it rounds to nearest, so their exact
+     * order also holds in x there.
+     */
+    private fun areBoundsSwapped(left: Active, right: Active): Boolean {
+        if (left.dx != right.dx) return left.dx < right.dx
+        val wide = 1L shl 49
+        return abs(left.top.x - left.bot.x) < wide &&
+            abs(right.top.x - right.bot.x) < wide &&
+            crossProductSign(left.top, left.bot, right.top) > 0
+    }
+
+    /** Checks separation at the first top the sweep reaches. Allows a common top. */
+    private fun staysApart(r: Active, b: Active, side: Int): Boolean = r.top == b.top ||
+        if (b.top.y > r.top.y) {
+            crossProductSign(r.bot, r.top, b.top) == side
         } else {
-            while (ae2 != ae) {
-                if (getPolyType(ae2!!) !== pt && !isOpen(ae2)) {
-                    ae.windCount2 += ae2!!.windDx
-                }
-                ae2 = ae2!!.nextInAEL
-            }
+            crossProductSign(r.top, b.bot, b.top) == -side
         }
-    }
 
-    private fun setWindCountForOpenPathEdge(ae: Active?) {
-        var ae2 = actives
-        if (fillrule === FillRule.EvenOdd) {
-            var cnt1 = 0
-            var cnt2 = 0
-            while (ae2 != ae) {
-                if (getPolyType(ae2!!) === PathType.Clip) {
-                    cnt2++
-                } else if (!isOpen(ae2)) {
-                    cnt1++
-                }
-                ae2 = ae2!!.nextInAEL
-            }
-            ae!!.windCount = if (isOdd(cnt1)) 1 else 0
-            ae.windCount2 = if (isOdd(cnt2)) 1 else 0
-        } else {
-            while (ae2 != ae) {
-                if (getPolyType(ae2!!) === PathType.Clip) {
-                    ae!!.windCount2 += ae2!!.windDx
-                } else if (!isOpen(ae2)) {
-                    ae!!.windCount += ae2!!.windDx
-                }
-                ae2 = ae2!!.nextInAEL
-            }
-        }
-    }
+    /**
+     * Crossing a rounded tie can cut off a tip when a resident returns to the nearer bound's maximum. Among residents the
+     * right bound would pass, this trims a disjoint left prefix or right suffix. Shared starts keep their order.
+     *
+     * @return the edge that the right bound must not pass
+     */
+    private fun trimTiedCrossings(left: Active, right: Active): Active? {
+        if (left.isOpen || left.isHorizontal || right.isHorizontal) return null
+        var first: Active? = null
+        var last = left
+        var side = 0
+        var isPaired = false
+        var next = left.nextInAEL
+        while (next != null && isValidAelOrder(next, right)) {
+            val r: Active = next
+            next = r.nextInAEL
+            if (r.currX != left.currX || r.isJoined || r.isOpen || r.isHorizontal) return null
+            if (r.bot == left.bot && side >= 0) continue
 
-    private fun insertLeftEdge(ae: Active) {
-        var ae2: Active?
-        if (actives == null) {
-            ae.prevInAEL = null
-            ae.nextInAEL = null
-            actives = ae
-        } else if (!isValidAelOrder(actives!!, ae)) {
-            ae.prevInAEL = null
-            ae.nextInAEL = actives
-            actives!!.prevInAEL = ae
-            actives = ae
-        } else {
-            ae2 = actives
-            while (ae2!!.nextInAEL != null && isValidAelOrder(ae2.nextInAEL!!, ae)) {
-                ae2 = ae2.nextInAEL
-            }
-            // don't separate joined edges
-            if (ae2.joinWith == JoinWith.Right) {
-                ae2 = ae2.nextInAEL
-            }
-            ae.nextInAEL = ae2!!.nextInAEL
-            if (ae2.nextInAEL != null) {
-                ae2.nextInAEL!!.prevInAEL = ae
-            }
-            ae.prevInAEL = ae2
-            ae2.nextInAEL = ae
-        }
-    }
-
-    private fun insertRightEdge(ae: Active?, ae2: Active) {
-        ae2.nextInAEL = ae!!.nextInAEL
-        if (ae.nextInAEL != null) {
-            ae.nextInAEL!!.prevInAEL = ae2
-        }
-        ae2.prevInAEL = ae
-        ae.nextInAEL = ae2
-    }
-
-    private fun insertLocalMinimaIntoAEL(botY: Long) {
-        var localMinima: LocalMinima
-        var leftBound: Active?
-        var rightBound: Active?
-        // Add any local minima (if any) at BotY ...
-        // NB horizontal local minima edges should contain locMin.vertex.prev
-        while (hasLocMinAtY(botY)) {
-            localMinima = popLocalMinima()
-            if (localMinima.vertex!!.flags and VertexFlags.OpenStart != VertexFlags.None) {
-                leftBound = null
-            } else {
-                leftBound = Active()
-                leftBound.bot = localMinima.vertex!!.pt
-                leftBound.curX = localMinima.vertex!!.pt.x
-                leftBound.windDx = -1
-                leftBound.vertexTop = localMinima.vertex!!.prev
-                leftBound.top = localMinima.vertex!!.prev!!.pt
-                leftBound.outrec = null
-                leftBound.localMin = localMinima
-                setDx(leftBound)
-            }
-
-            if (localMinima.vertex!!.flags and VertexFlags.OpenEnd != VertexFlags.None) {
-                rightBound = null
-            } else {
-                rightBound = Active()
-                rightBound.bot = localMinima.vertex!!.pt
-                rightBound.curX = localMinima.vertex!!.pt.x
-                rightBound.windDx = 1
-                rightBound.vertexTop = localMinima.vertex!!.next
-                rightBound.top = localMinima.vertex!!.next!!.pt
-                rightBound.outrec = null
-                rightBound.localMin = localMinima
-                setDx(rightBound)
-            }
-
-            // Currently LeftB is just the descending bound and RightB is the ascending.
-            // Now if the LeftB isn't on the left of RightB then we need swap them.
-            if (leftBound != null && rightBound != null) {
-                if (isHorizontal(leftBound)) {
-                    if (isHeadingRightHorz(leftBound)) {
-                        val tempRefleftBound = RefObject<Active>(leftBound)
-                        val tempRefrightBound = RefObject<Active>(rightBound)
-                        swapActives(tempRefleftBound, tempRefrightBound)
-                        rightBound = tempRefrightBound.argValue
-                        leftBound = tempRefleftBound.argValue
-                    }
-                } else if (isHorizontal(rightBound)) {
-                    if (isHeadingLeftHorz(rightBound)) {
-                        val tempRefleftBound2 = RefObject<Active>(leftBound)
-                        val tempRefrightBound2 = RefObject<Active>(rightBound)
-                        swapActives(tempRefleftBound2, tempRefrightBound2)
-                        rightBound = tempRefrightBound2.argValue
-                        leftBound = tempRefleftBound2.argValue
-                    }
-                } else if (leftBound.dx < rightBound.dx) {
-                    val tempRefleftBound3 = RefObject<Active>(leftBound)
-                    val tempRefrightBound3 = RefObject<Active>(rightBound)
-                    swapActives(tempRefleftBound3, tempRefrightBound3)
-                    rightBound = tempRefrightBound3.argValue
-                    leftBound = tempRefleftBound3.argValue
-                }
-                // so when leftBound has windDx == 1, the polygon will be oriented
-                // counter-clockwise in Cartesian coords (clockwise with inverted y).
-            } else if (leftBound == null) {
-                leftBound = rightBound
-                rightBound = null
-            }
-
-            var contributing: Boolean
-            leftBound!!.isLeftBound = true
-            insertLeftEdge(leftBound)
-
-            contributing = if (isOpen(leftBound)) {
-                setWindCountForOpenPathEdge(leftBound)
-                isContributingOpen(leftBound)
-            } else {
-                setWindCountForClosedPathEdge(leftBound)
-                isContributingClosed(leftBound)
-            }
-
-            if (rightBound != null) {
-                rightBound.windCount = leftBound.windCount
-                rightBound.windCount2 = leftBound.windCount2
-                insertRightEdge(leftBound, rightBound) // /////
-
-                if (contributing) {
-                    addLocalMinPoly(leftBound, rightBound, leftBound.bot, true)
-                    if (!isHorizontal(leftBound)) {
-                        checkJoinLeft(leftBound, leftBound.bot!!)
-                    }
-                }
-
-                while (rightBound.nextInAEL != null && isValidAelOrder(rightBound.nextInAEL!!, rightBound)) {
-                    intersectEdges(rightBound, rightBound.nextInAEL!!, rightBound.bot!!)
-                    swapPositionsInAEL(rightBound, rightBound.nextInAEL)
-                }
-
-                if (isHorizontal(rightBound)) {
-                    pushHorz(rightBound)
-                } else {
-                    checkJoinRight(rightBound, rightBound.bot!!)
-                    scanlineQueue.add(rightBound.top!!.y)
-                }
-            } else if (contributing) {
-                startOpenPath(leftBound, leftBound.bot)
-            }
-
-            if (isHorizontal(leftBound)) {
-                pushHorz(leftBound)
-            } else {
-                scanlineQueue.add(leftBound.top!!.y)
-            }
-        } // while (HasLocMinAtY())
-    }
-
-    private fun pushHorz(ae: Active?) {
-        ae!!.nextInSEL = sel
-        sel = ae
-    }
-
-    private fun popHorz(ae: OutObject<Active>): Boolean {
-        ae.argValue = sel
-        if (sel == null) {
-            return false
-        }
-        sel = sel!!.nextInSEL
-        return true
-    }
-
-    private fun addLocalMinPoly(ae1: Active?, ae2: Active?, pt: Point64?, isNew: Boolean = false): OutPt {
-        val outrec = newOutRec()
-        ae1!!.outrec = outrec
-        ae2!!.outrec = outrec
-        if (isOpen(ae1)) {
-            outrec.owner = null
-            outrec.isOpen = true
-            if (ae1.windDx > 0) {
-                setSides(outrec, ae1, ae2)
-            } else {
-                setSides(outrec, ae2, ae1)
-            }
-        } else {
-            outrec.isOpen = false
-            val prevHotEdge = getPrevHotEdge(ae1)
-            // e.windDx is the winding direction of the **input** paths
-            // and unrelated to the winding direction of output polygons.
-            // Output orientation is determined by e.outrec.frontE which is
-            // the ascending edge (see AddLocalMinPoly).
-            if (prevHotEdge != null) {
-                if (usingPolytree) {
-                    setOwner(outrec, prevHotEdge.outrec!!)
-                }
-                outrec.owner = prevHotEdge.outrec
-                if (outrecIsAscending(prevHotEdge) == isNew) {
-                    setSides(outrec, ae2, ae1)
-                } else {
-                    setSides(outrec, ae1, ae2)
-                }
-            } else {
-                outrec.owner = null
-                if (isNew) {
-                    setSides(outrec, ae1, ae2)
-                } else {
-                    setSides(outrec, ae2, ae1)
-                }
-            }
-        }
-        val op = OutPt(pt, outrec)
-        outrec.pts = op
-        return op
-    }
-
-    private fun addLocalMaxPoly(ae1: Active, ae2: Active, pt: Point64): OutPt? {
-        if (isJoined(ae1)) {
-            split(ae1, pt)
-        }
-        if (isJoined(ae2)) {
-            split(ae2, pt)
-        }
-        if (isFront(ae1) == isFront(ae2)) {
-            if (isOpenEnd(ae1)) {
-                swapFrontBackSides(ae1.outrec!!)
-            } else if (isOpenEnd(ae2)) {
-                swapFrontBackSides(ae2.outrec!!)
-            } else {
-                succeeded = false
+            val d = crossProductSign(r.bot, r.top, left.bot)
+            if (d == 0 ||
+                (side != 0 && side != d) ||
+                (d > 0 && r.prevInAEL !== last) ||
+                !staysApart(r, left, d) ||
+                !staysApart(r, right, d)
+            ) {
                 return null
             }
+            if (first == null) first = r
+            last = r
+            side = d
+            val b = if (d > 0) left else right
+            if (r.isMaxima && r.vertexTop === (if (b.isMaxima) b.vertexTop else b.nextVertex)) isPaired = true
         }
-        val result = addOutPt(ae1, pt)
-        if (ae1.outrec === ae2.outrec) {
-            val outrec = ae1.outrec
-            outrec!!.pts = result
-            if (usingPolytree) {
-                val e = getPrevHotEdge(ae1)
-                if (e == null) {
-                    outrec.owner = null
-                } else {
-                    setOwner(outrec, e.outrec!!)
-                    // nb: outRec.owner here is likely NOT the real
-                    // owner but this will be fixed in DeepCheckOwner()
-                }
-            }
-            uncoupleOutRec(ae1)
-        } else if (isOpen(ae1)) {
-            if (ae1.windDx < 0) {
-                joinOutrecPaths(ae1, ae2)
-            } else {
-                joinOutrecPaths(ae2, ae1)
-            }
-        } else if (ae1.outrec!!.idx < ae2.outrec!!.idx) {
-            joinOutrecPaths(ae1, ae2)
-        } else {
-            joinOutrecPaths(ae2, ae1)
-        }
-        return result
+        if (!isPaired) return null
+        if (side < 0) return first
+        while (left.prevInAEL !== last) swapPositionsInAEL(left, left.nextInAEL!!)
+        return null
     }
 
+    private fun insertLocalMinimaIntoAEL(y: Long) {
+        var finger: Active? = null
+        while (true) {
+            val localMin = popLocalMinima(y) ?: break
+            val vertex = localMin.vertex
+            // just the descending and the ascending bound at first
+            var left = if (vertex.flags and VertexFlags.OPEN_START != 0) null else Active(localMin, -1, vertex.prev)
+            var right = if (vertex.flags and VertexFlags.OPEN_END != 0) null else Active(localMin, 1, vertex.next)
+
+            if (left == null ||
+                (
+                    right != null &&
+                        when {
+                            left.isHorizontal -> left.isHeadingRightHorz
+                            right.isHorizontal -> right.isHeadingLeftHorz
+                            else -> areBoundsSwapped(left, right)
+                        }
+                    )
+            ) {
+                val bound = left
+                left = right
+                right = bound
+            }
+
+            left!!.isLeftBound = true
+            insertLeftEdge(left, finger)
+            finger = left
+            val stop = if (right != null &&
+                left.nextInAEL?.currX == left.currX
+            ) {
+                trimTiedCrossings(left, right)
+            } else {
+                null
+            }
+
+            val isContributing = if (left.isOpen) {
+                setWindCountForOpenPathEdge(left)
+                isContributingOpen(left)
+            } else {
+                setWindCountForClosedPathEdge(left)
+                isContributingClosed(left)
+            }
+
+            if (right != null) {
+                right.windCount = left.windCount
+                right.windCount2 = left.windCount2
+                insertRightEdge(left, right)
+                if (isContributing) {
+                    addLocalMinPoly(left, right, left.bot, true)
+                    if (!left.isHorizontal) checkJoinLeft(left, left.bot)
+                }
+                while (true) {
+                    val next = right.nextInAEL
+                    if (next == null || next === stop || !isValidAelOrder(next, right)) break
+                    intersectEdges(right, next, right.bot)
+                    swapPositionsInAEL(right, next)
+                }
+                if (right.isHorizontal) {
+                    pushHorz(right)
+                } else {
+                    checkJoinRight(right, right.bot)
+                    scanlines.add(right.top.y)
+                }
+            } else if (isContributing) {
+                startOpenPath(left, left.bot)
+            }
+
+            if (left.isHorizontal) pushHorz(left) else scanlines.add(left.top.y)
+        }
+    }
+
+    private fun updateEdgeIntoAEL(e: Active) {
+        e.bot = e.top
+        e.vertexTop = e.nextVertex
+        e.top = e.vertexTop.pt
+        e.currX = e.bot.x
+        e.updateDx()
+
+        if (e.isJoined) split(e, e.bot)
+        if (e.isHorizontal) {
+            if (!e.isOpen) trimHorz(e)
+            return
+        }
+        scanlines.add(e.top.y)
+
+        // rounded topX values can hide a wrong order between edges leaving a shared vertex, so restore their order here
+        // rather than crossing them further on
+        while (true) {
+            val prev = e.prevInAEL
+            if (prev == null ||
+                prev.bot != e.bot ||
+                prev.isHorizontal ||
+                crossProductSign(prev.top, e.bot, e.top) <= 0
+            ) {
+                break
+            }
+            intersectEdges(prev, e, e.bot)
+            swapPositionsInAEL(prev, e)
+        }
+        while (true) {
+            val next = e.nextInAEL
+            if (next == null ||
+                next.bot != e.bot ||
+                next.isHorizontal ||
+                crossProductSign(next.top, e.bot, e.top) >= 0
+            ) {
+                break
+            }
+            intersectEdges(e, next, e.bot)
+            swapPositionsInAEL(e, next)
+        }
+
+        checkJoinLeft(e, e.bot)
+        checkJoinRight(e, e.bot, true) // (#500)
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Solution rings
+    // ---------------------------------------------------------------------------------------------------------------
+
     private fun newOutRec(): OutRec {
-        val result = OutRec()
-        result.idx = outrecList.size
+        val result = OutRec(outrecList.size)
         outrecList.add(result)
         return result
     }
 
-    private fun startOpenPath(ae: Active?, pt: Point64?): OutPt {
+    private fun startOpenPath(e: Active, pt: Point64) {
         val outrec = newOutRec()
         outrec.isOpen = true
-        if (ae!!.windDx > 0) {
-            outrec.frontEdge = ae
-            outrec.backEdge = null
+        if (e.windDx > 0) outrec.frontEdge = e else outrec.backEdge = e
+        e.outrec = outrec
+        outrec.pts = OutPt(pt, outrec)
+    }
+
+    /** Ends the open path at this edge. */
+    private fun endOpenPath(e: Active) {
+        if (e.isFront) e.outrec!!.frontEdge = null else e.outrec!!.backEdge = null
+        e.outrec = null
+    }
+
+    private fun addLocalMinPoly(e1: Active, e2: Active, pt: Point64, isNew: Boolean = false) {
+        val outrec = newOutRec()
+        e1.outrec = outrec
+        e2.outrec = outrec
+        // windDx is the winding direction of the **input** paths and unrelated to the winding direction of output
+        // polygons. Output orientation is determined by outrec.frontEdge which is the ascending edge.
+        val isE1Front = if (e1.isOpen) {
+            outrec.isOpen = true
+            e1.windDx > 0
         } else {
+            val prevHotEdge = getPrevHotEdge(e1)
+            if (prevHotEdge != null && usingPolytree) setOwner(outrec, prevHotEdge.outrec!!, true)
+            if (prevHotEdge != null) prevHotEdge.isFront != isNew else isNew
+        }
+        if (isE1Front) outrec.setSides(e1, e2) else outrec.setSides(e2, e1)
+        outrec.pts = OutPt(pt, outrec)
+    }
+
+    private fun addLocalMaxPoly(e1: Active, e2: Active, pt: Point64) {
+        if (e1.isJoined) split(e1, pt)
+        if (e2.isJoined) split(e2, pt)
+
+        if (e1.isFront == e2.isFront) {
+            if (e1.isOpenEnd) {
+                e1.outrec!!.swapFrontBackSides()
+            } else if (e2.isOpenEnd) {
+                e2.outrec!!.swapFrontBackSides()
+            } else {
+                succeeded = false
+                return
+            }
+        }
+
+        val result = addOutPt(e1, pt)
+        val outrec = e1.outrec!!
+        if (outrec === e2.outrec) {
+            outrec.pts = result
+            if (usingPolytree) {
+                val prevHotEdge = getPrevHotEdge(e1)
+                outrec.isSweepRing = true
+                outrec.isSweepOuter = e1.isFront
+                // nb: this is likely not the real owner, but TreeNesting will check it
+                if (prevHotEdge == null) outrec.owner = null else setOwner(outrec, prevHotEdge.outrec!!)
+            }
+            outrec.frontEdge!!.outrec = null
+            outrec.backEdge!!.outrec = null
             outrec.frontEdge = null
-            outrec.backEdge = ae
+            outrec.backEdge = null
+            val owner = outrec.owner
+            if (owner != null && owner.frontEdge == null) outrec.owner = getRealOutRec(owner)
+        } else if (if (e1.isOpen) e1.windDx < 0 else outrec.idx < e2.outrec!!.idx) {
+            // to preserve the winding orientation
+            joinOutrecPaths(e1, e2)
+        } else {
+            joinOutrecPaths(e2, e1)
         }
-        ae.outrec = outrec
-        val op = OutPt(pt, outrec)
-        outrec.pts = op
-        return op
     }
 
-    private fun updateEdgeIntoAEL(ae: Active) {
-        ae.bot = ae.top
-        ae.vertexTop = nextVertex(ae)
-        ae.top = ae.vertexTop!!.pt
-        ae.curX = ae.bot!!.x
-        setDx(ae)
-        if (isJoined(ae)) {
-            split(ae, ae.bot)
+    /**
+     * Joins e2's outrec path onto e1's and then deletes the pointers of e2's. (NB Only very rarely do the joining ends share
+     * the same coords.)
+     */
+    private fun joinOutrecPaths(e1: Active, e2: Active) {
+        val outrec1 = e1.outrec!!
+        val outrec2 = e2.outrec!!
+        val start1 = outrec1.pts!!
+        val start2 = outrec2.pts!!
+        val end1 = start1.next
+        val end2 = start2.next
+        end2.prev = start1
+        start1.next = end2
+        start2.next = end1
+        end1.prev = start2
+        if (e1.isFront) {
+            outrec1.pts = start2
+            outrec1.frontEdge = outrec2.frontEdge
+            outrec1.frontEdge?.outrec = outrec1
+        } else {
+            outrec1.backEdge = outrec2.backEdge
+            outrec1.backEdge?.outrec = outrec1
         }
-        if (isHorizontal(ae)) {
+
+        outrec2.frontEdge = null
+        outrec2.backEdge = null
+        outrec2.pts = null
+        if (e1.isOpenEnd) {
+            outrec2.pts = outrec1.pts
+            outrec1.pts = null
+        } else {
+            setOwner(outrec2, outrec1)
+            outrec2.isJoined = !outrec2.isOpen
+        }
+
+        // and e1 and e2 are maxima and are about to be dropped from the Actives list.
+        e1.outrec = null
+        e2.outrec = null
+    }
+
+    private fun addOutPt(e: Active, pt: Point64): OutPt {
+        // outrec.pts is a ring with front.prev ~~~> back and back == front.next
+        val outrec = e.outrec!!
+        val toFront = e.isFront
+        val front = outrec.pts!!
+        val back = front.next
+        if (toFront) {
+            if (pt == front.pt) return front
+        } else if (pt == back.pt) {
+            return back
+        }
+        val result = OutPt(pt, outrec)
+        back.prev = result
+        result.prev = front
+        result.next = back
+        front.next = result
+        if (toFront) outrec.pts = result
+        return result
+    }
+
+    /** @param isNew no owner chain can reach a new outrec, so the climb, as long as the input nests deep, is skipped */
+    private fun setOwner(outrec: OutRec, newOwner: OutRec, isNew: Boolean = false) {
+        val owner = getRealOutRec(newOwner.owner)
+        if (owner !== newOwner.owner) {
+            newOwner.owner = owner
+            newOwner.isSweepRing = false
+        }
+        if (!isNew && !isValidOwner(outrec, newOwner)) {
+            newOwner.owner = outrec.owner
+            newOwner.isSweepRing = false
+        }
+        outrec.owner = newOwner
+    }
+
+    private fun swapOutrecs(e1: Active, e2: Active) {
+        val outrec1 = e1.outrec
+        val outrec2 = e2.outrec
+        if (outrec1 === outrec2) {
+            val front = outrec1!!.frontEdge
+            outrec1.frontEdge = outrec1.backEdge
+            outrec1.backEdge = front
             return
         }
-        scanlineQueue.add(ae.top!!.y)
-        checkJoinLeft(ae, ae.bot!!)
-        checkJoinRight(ae, ae.bot!!, true) // (#500)
+        if (outrec1 != null) if (e1 === outrec1.frontEdge) outrec1.frontEdge = e2 else outrec1.backEdge = e2
+        if (outrec2 != null) if (e2 === outrec2.frontEdge) outrec2.frontEdge = e1 else outrec2.backEdge = e1
+        e1.outrec = outrec2
+        e2.outrec = outrec1
     }
 
-    private fun intersectEdges(ae1: Active, ae2: Active, pt: Point64): OutPt? {
-        var ae1 = ae1
-        var ae2 = ae2
-        var resultOp: OutPt? = null
+    // ---------------------------------------------------------------------------------------------------------------
+    // Intersections
+    // ---------------------------------------------------------------------------------------------------------------
 
-        // MANAGE OPEN PATH INTERSECTIONS SEPARATELY ...
-        if (hasOpenPaths && (isOpen(ae1) || isOpen(ae2))) {
-            if (isOpen(ae1) && isOpen(ae2)) {
-                return null
+    private fun intersectEdges(e1: Active, e2: Active, pt: Point64) {
+        if (hasOpenPaths && (e1.isOpen || e2.isOpen)) {
+            if (e1.isOpen != e2.isOpen) {
+                if (e1.isOpen) intersectOpenEdge(e1, e2, pt) else intersectOpenEdge(e2, e1, pt)
             }
-            // the following line avoids duplicating quite a bit of code
-            if (isOpen(ae2)) {
-                val tempRefae1 = RefObject<Active>(ae1)
-                val tempRefae2 = RefObject<Active>(ae2)
-                swapActives(tempRefae1, tempRefae2)
-                ae2 = tempRefae2.argValue!!
-                ae1 = tempRefae1.argValue!!
-            }
-            if (isJoined(ae2)) {
-                split(ae2, pt) // needed for safety
-            }
-            if (cliptype === ClipType.Union) {
-                if (!isHotEdge(ae2)) {
-                    return null
-                }
-            } else if (ae2.localMin.polytype === PathType.Subject) {
-                return null
-            }
-            when (fillrule) {
-                FillRule.Positive -> if (ae2.windCount != 1) {
-                    return null
-                }
-
-                FillRule.Negative -> if (ae2.windCount != -1) {
-                    return null
-                }
-
-                else -> if (abs(ae2.windCount) != 1) {
-                    return null
-                }
-            }
-
-            // toggle contribution ...
-            if (isHotEdge(ae1)) {
-                resultOp = addOutPt(ae1, pt)
-                if (isFront(ae1)) {
-                    ae1.outrec!!.frontEdge = null
-                } else {
-                    ae1.outrec!!.backEdge = null
-                }
-                ae1.outrec = null
-            } else if (pt.opEquals(ae1.localMin.vertex!!.pt) && !isOpenEnd(ae1.localMin.vertex)) {
-                // find the other side of the LocMin and
-                // if it's 'hot' join up with it ...
-                val ae3 = findEdgeWithMatchingLocMin(ae1)
-                if (ae3 != null && isHotEdge(ae3)) {
-                    ae1.outrec = ae3.outrec
-                    if (ae1.windDx > 0) {
-                        setSides(ae3.outrec!!, ae1, ae3)
-                    } else {
-                        setSides(ae3.outrec!!, ae3, ae1)
-                    }
-                    return ae3.outrec!!.pts
-                }
-                resultOp = startOpenPath(ae1, pt)
-            } else {
-                resultOp = startOpenPath(ae1, pt)
-            }
-            return resultOp
-        }
-
-        // MANAGING CLOSED PATHS FROM HERE ON
-        if (isJoined(ae1)) {
-            split(ae1, pt)
-        }
-        if (isJoined(ae2)) {
-            split(ae2, pt)
-        }
-
-        // UPDATE WINDING COUNTS...
-        var oldE1WindCount: Int
-        val oldE2WindCount: Int
-        if (ae1.localMin.polytype === ae2.localMin.polytype) {
-            if (fillrule === FillRule.EvenOdd) {
-                oldE1WindCount = ae1.windCount
-                ae1.windCount = ae2.windCount
-                ae2.windCount = oldE1WindCount
-            } else {
-                if (ae1.windCount + ae2.windDx == 0) {
-                    ae1.windCount = -ae1.windCount
-                } else {
-                    ae1.windCount += ae2.windDx
-                }
-                if (ae2.windCount - ae1.windDx == 0) {
-                    ae2.windCount = -ae2.windCount
-                } else {
-                    ae2.windCount -= ae1.windDx
-                }
-            }
-        } else {
-            if (fillrule !== FillRule.EvenOdd) {
-                ae1.windCount2 += ae2.windDx
-            } else {
-                ae1.windCount2 = if (ae1.windCount2 == 0) 1 else 0
-            }
-            if (fillrule !== FillRule.EvenOdd) {
-                ae2.windCount2 -= ae1.windDx
-            } else {
-                ae2.windCount2 = if (ae2.windCount2 == 0) 1 else 0
-            }
-        }
-        when (fillrule) {
-            FillRule.Positive -> {
-                oldE1WindCount = ae1.windCount
-                oldE2WindCount = ae2.windCount
-            }
-
-            FillRule.Negative -> {
-                oldE1WindCount = -ae1.windCount
-                oldE2WindCount = -ae2.windCount
-            }
-
-            else -> {
-                oldE1WindCount = abs(ae1.windCount)
-                oldE2WindCount = abs(ae2.windCount)
-            }
-        }
-        val e1WindCountIs0or1 = oldE1WindCount == 0 || oldE1WindCount == 1
-        val e2WindCountIs0or1 = oldE2WindCount == 0 || oldE2WindCount == 1
-        if (!isHotEdge(ae1) && !e1WindCountIs0or1 || !isHotEdge(ae2) && !e2WindCountIs0or1) {
-            return null
-        }
-
-        // NOW PROCESS THE INTERSECTION ...
-
-        // if both edges are 'hot' ...
-        if (isHotEdge(ae1) && isHotEdge(ae2)) {
-            if (oldE1WindCount != 0 &&
-                oldE1WindCount != 1 ||
-                oldE2WindCount != 0 &&
-                oldE2WindCount != 1 ||
-                ae1.localMin.polytype !== ae2.localMin.polytype &&
-                cliptype !== ClipType.Xor
-            ) {
-                resultOp = addLocalMaxPoly(ae1, ae2, pt)
-            } else if (isFront(ae1) || ae1.outrec === ae2.outrec) {
-                // this 'else if' condition isn't strictly needed but
-                // it's sensible to split polygons that ony touch at
-                // a common vertex (not at common edges).
-                resultOp = addLocalMaxPoly(ae1, ae2, pt)
-                addLocalMinPoly(ae1, ae2, pt)
-            } else {
-                // can't treat as maxima & minima
-                resultOp = addOutPt(ae1, pt)
-                addOutPt(ae2, pt)
-                swapOutrecs(ae1, ae2)
-            }
-        } else if (isHotEdge(ae1)) {
-            resultOp = addOutPt(ae1, pt)
-            swapOutrecs(ae1, ae2)
-        } else if (isHotEdge(ae2)) {
-            resultOp = addOutPt(ae2, pt)
-            swapOutrecs(ae1, ae2)
-        } else {
-            val e1Wc2: Long
-            val e2Wc2: Long
-            when (fillrule) {
-                FillRule.Positive -> {
-                    e1Wc2 = ae1.windCount2.toLong()
-                    e2Wc2 = ae2.windCount2.toLong()
-                }
-
-                FillRule.Negative -> {
-                    e1Wc2 = -ae1.windCount2.toLong()
-                    e2Wc2 = -ae2.windCount2.toLong()
-                }
-
-                else -> {
-                    e1Wc2 = abs(ae1.windCount2).toLong()
-                    e2Wc2 = abs(ae2.windCount2).toLong()
-                }
-            }
-            if (!isSamePolyType(ae1, ae2)) {
-                resultOp = addLocalMinPoly(ae1, ae2, pt)
-            } else if (oldE1WindCount == 1 && oldE2WindCount == 1) {
-                resultOp = null
-                when (cliptype) {
-                    ClipType.Union -> {
-                        if (e1Wc2 > 0 && e2Wc2 > 0) {
-                            return null
-                        }
-                        resultOp = addLocalMinPoly(ae1, ae2, pt)
-                    }
-
-                    ClipType.Difference -> if (getPolyType(ae1) === PathType.Clip &&
-                        e1Wc2 > 0 &&
-                        e2Wc2 > 0 ||
-                        getPolyType(
-                            ae1
-                        ) === PathType.Subject &&
-                        e1Wc2 <= 0 &&
-                        e2Wc2 <= 0
-                    ) {
-                        resultOp = addLocalMinPoly(ae1, ae2, pt)
-                    }
-
-                    ClipType.Xor -> resultOp = addLocalMinPoly(ae1, ae2, pt)
-                    else -> {
-                        if (e1Wc2 <= 0 || e2Wc2 <= 0) {
-                            return null
-                        }
-                        resultOp = addLocalMinPoly(ae1, ae2, pt)
-                    }
-                }
-            }
-        }
-        return resultOp
-    }
-
-    private fun deleteFromAEL(ae: Active?) {
-        val prev = ae!!.prevInAEL
-        val next = ae.nextInAEL
-        if (prev == null && next == null && actives != ae) {
-            return // already deleted
-        }
-        if (prev != null) {
-            prev.nextInAEL = next
-        } else {
-            actives = next
-        }
-        if (next != null) {
-            next.prevInAEL = prev
-        }
-        // delete &ae;
-    }
-
-    private fun adjustCurrXAndCopyToSEL(topY: Long) {
-        var ae = actives
-        sel = ae
-        while (ae != null) {
-            ae.prevInSEL = ae.prevInAEL
-            ae.nextInSEL = ae.nextInAEL
-            ae.jump = ae.nextInSEL
-            if (ae.joinWith == JoinWith.Left) {
-                ae.curX = ae.prevInAEL!!.curX // this also avoids complications
-            } else {
-                ae.curX = topX(ae, topY)
-            }
-            // NB don't update ae.curr.y yet (see AddNewIntersectNode)
-            ae = ae.nextInAEL
-        }
-    }
-
-    protected fun executeInternal(ct: ClipType, fillRule: FillRule) {
-        if (ct === ClipType.None) {
             return
         }
-        fillrule = fillRule
-        cliptype = ct
-        reset()
-        if (scanlineQueue.isEmpty()) {
+
+        if (e1.isJoined) split(e1, pt)
+        if (e2.isJoined) split(e2, pt)
+
+        // update winding counts
+        val isSamePolytype = e1.polytype == e2.polytype
+        if (isSamePolytype) {
+            if (fillRule == FillRule.EvenOdd) {
+                val windCount = e1.windCount
+                e1.windCount = e2.windCount
+                e2.windCount = windCount
+            } else {
+                e1.windCount = if (e1.windCount + e2.windDx == 0) -e1.windCount else e1.windCount + e2.windDx
+                e2.windCount = if (e2.windCount - e1.windDx == 0) -e2.windCount else e2.windCount - e1.windDx
+            }
+        } else if (fillRule == FillRule.EvenOdd) {
+            e1.windCount2 = if (e1.windCount2 == 0) 1 else 0
+            e2.windCount2 = if (e2.windCount2 == 0) 1 else 0
+        } else {
+            e1.windCount2 += e2.windDx
+            e2.windCount2 -= e1.windDx
+        }
+
+        val windCount1 = normalize(e1.windCount)
+        val windCount2 = normalize(e2.windCount)
+        val is1In01 = windCount1 == 0 || windCount1 == 1
+        val is2In01 = windCount2 == 0 || windCount2 == 1
+        if ((!e1.isHot && !is1In01) || (!e2.isHot && !is2In01)) return
+
+        // now process the intersection
+        if (e1.isHot && e2.isHot) {
+            if (!is1In01 || !is2In01 || (!isSamePolytype && clipType != ClipType.Xor)) {
+                addLocalMaxPoly(e1, e2, pt)
+            } else if (e1.isFront || e1.outrec === e2.outrec) {
+                // this condition isn't strictly needed but it's sensible to split polygons that only touch at a common
+                // vertex (not at common edges)
+                addLocalMaxPoly(e1, e2, pt)
+                addLocalMinPoly(e1, e2, pt)
+            } else {
+                addOutPt(e1, pt)
+                addOutPt(e2, pt)
+                swapOutrecs(e1, e2)
+            }
+        } else if (e1.isHot) {
+            addOutPt(e1, pt)
+            swapOutrecs(e1, e2)
+        } else if (e2.isHot) {
+            addOutPt(e2, pt)
+            swapOutrecs(e1, e2)
+        } else if (!isSamePolytype) {
+            addLocalMinPoly(e1, e2, pt)
+        } else if (windCount1 == 1 && windCount2 == 1) {
+            val isInOther1 = normalize(e1.windCount2) > 0
+            val isInOther2 = normalize(e2.windCount2) > 0
+            val isContributing = when (clipType) {
+                ClipType.Union -> !isInOther1 && !isInOther2
+                ClipType.Difference ->
+                    if (e1.polytype == PathType.Clip) isInOther1 && isInOther2 else !isInOther1 && !isInOther2
+                ClipType.Xor -> true
+                else -> isInOther1 && isInOther2
+            }
+            if (isContributing) addLocalMinPoly(e1, e2, pt)
+        }
+    }
+
+    private fun intersectOpenEdge(open: Active, closed: Active, pt: Point64) {
+        if (closed.isJoined) split(closed, pt) // needed for safety
+        if (normalize(closed.windCount) != 1) return
+        if (if (clipType == ClipType.Union) !closed.isHot else closed.polytype == PathType.Subject) return
+
+        // toggle contribution
+        if (open.isHot) {
+            addOutPt(open, pt)
+            endOpenPath(open)
             return
         }
-        var y: Long = scanlineQueue.popMax()
-        while (succeeded) {
-            insertLocalMinimaIntoAEL(y)
-            var ae: Active? = null
-            val tempOutae = OutObject<Active>(null)
-            while (popHorz(tempOutae)) {
-                ae = tempOutae.argValue
-                doHorizontal(ae)
-            }
-            if (!horzSegList.isEmpty()) {
-                convertHorzSegsToJoins()
-                horzSegList.clear()
-            }
-            currentBotY = y // bottom of scanbeam
-            if (scanlineQueue.isEmpty()) {
-                break // y new top of scanbeam
-            }
-            y = scanlineQueue.popMax()
-            doIntersections(y)
-            doTopOfScanbeam(y)
-            val tempOutae2 = OutObject<Active>(null)
-            while (popHorz(tempOutae2)) {
-                ae = tempOutae2.argValue
-                doHorizontal(ae)
+        // horizontal edges can pass under open paths at a local minimum
+        if (pt == open.localMin.vertex.pt && !open.localMin.vertex.isOpenEnd) {
+            // find the other side of the local minimum and if it's hot join up with it
+            val other = findEdgeWithMatchingLocMin(open)
+            val outrec = other?.outrec
+            if (other != null && outrec != null) {
+                open.outrec = outrec
+                if (open.windDx > 0) outrec.setSides(open, other) else outrec.setSides(other, open)
+                return
             }
         }
-        if (succeeded) {
-            processHorzJoins()
-        }
+        startOpenPath(open, pt)
     }
 
     private fun doIntersections(topY: Long) {
+        isCurrXAtTop = false
         if (buildIntersectList(topY)) {
             processIntersectList()
-            disposeIntersectNodes()
+            intersectList.clear()
         }
     }
 
-    private fun disposeIntersectNodes() {
-        intersectList.clear()
-    }
+    private fun addNewIntersectNode(e1: Active, e2: Active, topY: Long) {
+        var ip = getLineIntersectPt(e1.bot, e1.top, e2.bot, e2.top) ?: Point64(e1.currX, topY) // parallel edges
 
-    private fun addNewIntersectNode(ae1: Active?, ae2: Active?, topY: Long) {
-        var ip = Point64()
-        if (!getIntersectPt(ae1!!.bot!!, ae1.top!!, ae2!!.bot!!, ae2.top!!, ip)) {
-            ip = Point64(ae1.curX, topY)
-        }
-        if (ip.y > currentBotY || ip.y < topY) {
-            val absDx1: Double = abs(ae1.dx)
-            val absDx2: Double = abs(ae2.dx)
-            if (absDx1 > 100 && absDx2 > 100) {
-                ip = if (absDx1 > absDx2) {
-                    getClosestPtOnSegment(ip, ae1.bot!!, ae1.top!!)
-                } else {
-                    getClosestPtOnSegment(ip, ae2.bot!!, ae2.top!!)
-                }
-            } else if (absDx1 > 100) {
-                ip = getClosestPtOnSegment(ip, ae1.bot!!, ae1.top!!)
-            } else if (absDx2 > 100) {
-                ip = getClosestPtOnSegment(ip, ae2.bot!!, ae2.top!!)
+        // rounding errors can occasionally place the calculated intersection point either below or above the scanbeam, so
+        // check and correct
+        if (ip.y > botY || ip.y < topY) {
+            val absDx1 = abs(e1.dx)
+            val absDx2 = abs(e2.dx)
+            ip = if (absDx1 > 100 || absDx2 > 100) {
+                // move onto the flatter edge, using only its part inside the scanbeam since near parallel edges can meet
+                // far beyond it
+                val e = if (absDx1 > absDx2) e1 else e2
+                getClosestPtOnSegment(
+                    ip,
+                    Point64(e.topXWithinEdge(botY), botY),
+                    Point64(e.topXWithinEdge(topY), topY)
+                )
             } else {
-                if (ip.y < topY) {
-                    ip.y = topY
-                } else {
-                    ip.y = currentBotY
-                }
-                if (absDx1 < absDx2) {
-                    ip.x = topX(ae1, ip.y)
-                } else {
-                    ip.x = topX(ae2, ip.y)
-                }
+                val y = if (ip.y < topY) topY else botY
+                Point64((if (absDx1 < absDx2) e1 else e2).topXWithinEdge(y), y)
             }
         }
-        val node = IntersectNode(ip, ae1, ae2)
-        intersectList.add(node)
+        intersectList.add(IntersectNode(ip, e1, e2))
     }
 
-    private fun extractFromSEL(ae: Active?): Active? {
-        val res = ae!!.nextInSEL
-        if (res != null) {
-            res.prevInSEL = ae.prevInSEL
+    /**
+     * Handles e, at AEL position i, which is left of maxX, the largest currX before it. Grows or starts the window that ends
+     * at e so that it holds every earlier edge further right, merging the windows it reaches.
+     */
+    private fun addToSelWindow(e: Active, i: Int, maxX: Long) {
+        var lo = i
+        var first = e
+        while (true) {
+            val last = selWindows.lastOrNull()
+            val base = last?.hi ?: 0
+            while (lo > base) {
+                val prev = first.prevInAEL!!
+                if (prev.currX <= e.currX) break
+                first = prev
+                lo--
+            }
+            if (lo > base || last == null || last.maxX <= e.currX) break
+            lo = last.lo
+            first = last.first
+            selWindows.removeAt(selWindows.lastIndex)
         }
-        ae.prevInSEL!!.nextInSEL = res
-        return res
+        selWindows.add(SelWindow(lo, i + 1, maxX, first))
+    }
+
+    /** Returns true when the edges are still sorted by currX (ie no intersections). */
+    private fun adjustCurrXAndFindSelWindows(topY: Long): Boolean {
+        selWindows.clear()
+        topEdges = null
+        var lastTopEdge: Active? = null
+        var maxX = Long.MIN_VALUE
+        var i = 0
+        val isDeep = topY < deepY
+        var e = actives
+        while (e != null) {
+            // It is safe to ignore joined edges here because if necessary they will be split in intersectEdges. Every edge
+            // spans the scanbeam, so this matches topX with one test. A vertical edge has a dx of 0 and gets bot.x.
+            val x = if (topY == e.top.y) {
+                if (lastTopEdge == null) topEdges = e else lastTopEdge.nextAtTop = e
+                lastTopEdge = e
+                e.top.x
+            } else if (isDeep) {
+                e.topXWithinEdge(topY)
+            } else {
+                e.bot.x + roundHalfEven(e.dx * (topY - e.bot.y).toDouble())
+            }
+            e.currX = x
+            if (x < maxX) addToSelWindow(e, i, maxX) else maxX = x
+            e = e.nextInAEL
+            i++
+        }
+        lastTopEdge?.nextAtTop = null
+        return selWindows.isEmpty()
+    }
+
+    /**
+     * Merges the sorted ranges [lo, mid) and [mid, hi) of [selOrder]. An edge taken from the right range intersects every
+     * edge it passes, nearest first.
+     */
+    private fun mergeSelRange(from: Int, middle: Int, hi: Int, topY: Long) {
+        val sel = selOrder
+        if (sel[middle - 1]!!.currX <= sel[middle]!!.currX) return
+        var lo = from
+        var mid = middle
+        while (lo < mid && mid < hi) {
+            val right = sel[mid]!!
+            if (right.currX < sel[lo]!!.currX) {
+                for (i in mid downTo lo + 1) {
+                    addNewIntersectNode(sel[i - 1]!!, right, topY)
+                    sel[i] = sel[i - 1]
+                }
+                sel[lo] = right
+                mid++
+            }
+            lo++
+        }
     }
 
     private fun buildIntersectList(topY: Long): Boolean {
-        if (actives == null || actives!!.nextInAEL == null) {
+        if (actives?.nextInAEL == null) return false
+
+        // Calculate edge positions at the top of the current scanbeam, and from this we will determine the intersections
+        // required to reach these new positions. If the edges are still in order there are none.
+        if (adjustCurrXAndFindSelWindows(topY)) {
+            isCurrXAtTop = true
             return false
         }
 
-        // Calculate edge positions at the top of the current scanbeam, and from this
-        // we will determine the intersections required to reach these new positions.
-        adjustCurrXAndCopyToSEL(topY)
-
-        // Find all edge intersections in the current scanbeam using a stable merge
-        // sort that ensures only adjacent edges are intersecting. Intersect info is
-        // stored in FIntersectList ready to be processed in ProcessIntersectList.
-        // Re merge sorts see https://stackoverflow.com/a/46319131/359538
-        var left = sel
-        var right: Active?
-        var lEnd: Active?
-        var rEnd: Active?
-        var currBase: Active?
-        var prevBase: Active?
-        var tmp: Active?
-
-        while (left!!.jump != null) {
-            prevBase = null
-            while (left?.jump != null) {
-                currBase = left
-                right = left.jump
-                lEnd = right
-                rEnd = right!!.jump
-                left.jump = rEnd
-                while (left !== lEnd && right !== rEnd) {
-                    if (right!!.curX < left!!.curX) {
-                        tmp = right.prevInSEL
-                        while (true) {
-                            addNewIntersectNode(tmp, right, topY)
-                            if (left == tmp) {
-                                break
-                            }
-                            tmp = tmp!!.prevInSEL
-                        }
-                        tmp = right
-                        right = extractFromSEL(tmp)
-                        lEnd = right
-                        insert1Before2InSEL(tmp, left)
-                        if (left == currBase) {
-                            currBase = tmp
-                            currBase.jump = rEnd
-                            if (prevBase == null) {
-                                sel = currBase
-                            } else {
-                                prevBase.jump = currBase
-                            }
-                        }
-                    } else {
-                        left = left.nextInSEL
-                    }
-                }
-                prevBase = currBase
-                left = rEnd
+        // A stable bottom-up merge sort by currX finds the intersections, and only edges inside a window ever move. Merge
+        // blocks stay aligned to the AEL head and windows are visited left to right, which keeps the full sort's node order
+        // for intersections at the same point.
+        val size = selWindows.last().hi
+        if (selOrder.size < size) selOrder = arrayOfNulls(max(size, selOrder.size * 2))
+        for (w in selWindows) {
+            var e: Active? = w.first
+            for (k in w.lo until w.hi) {
+                selOrder[k] = e
+                e = e!!.nextInAEL
             }
-            left = sel
+        }
+
+        var half = 1
+        while (selWindows.isNotEmpty()) {
+            val block = half * 2
+            var kept = 0
+            for (k in selWindows.indices) {
+                val w = selWindows[k]
+                var mid = w.lo / block * block + half
+                if (mid <= w.lo) mid += block
+                while (mid < w.hi) {
+                    mergeSelRange(max(w.lo, mid - half), mid, min(w.hi, mid + half), topY)
+                    mid += block
+                }
+                if (w.lo / block != (w.hi - 1) / block) selWindows[kept++] = w
+            }
+            while (selWindows.size > kept) selWindows.removeAt(selWindows.lastIndex)
+            half = block
         }
         return intersectList.isNotEmpty()
     }
 
     private fun processIntersectList() {
-        // We now have a list of intersections required so that edges will be
-        // correctly positioned at the top of the scanbeam. However, it's important
-        // that edge intersections are processed from the bottom up, but it's also
-        // crucial that intersections only occur between adjacent edges.
+        // We now have a list of intersections required so that edges will be correctly positioned at the top of the
+        // scanbeam. However, it's important that edge intersections are processed from the bottom up, but it's also crucial
+        // that intersections only occur between adjacent edges.
 
-        // First we do a quicksort so intersections proceed in a bottom up order ...
-        intersectList.sortWith { a: IntersectNode, b: IntersectNode ->
-            if (a.pt.y == b.pt.y) {
-                if (a.pt.x == b.pt.x) {
-                    return@sortWith 0
-                }
-                return@sortWith if (a.pt.x < b.pt.x) -1 else 1
+        // First sort so that they proceed in a bottom up order. The sort is stable, and that matters: the order of
+        // intersections at the same point changes the output.
+        if (intersectList.size > 1) {
+            intersectList.sortWith { a, b ->
+                val order = b.pt.y.compareTo(a.pt.y)
+                if (order != 0) order else a.pt.x.compareTo(b.pt.x)
             }
-            if (a.pt.y > b.pt.y) -1 else 1
         }
 
-        // Now as we process these intersections, we must sometimes adjust the order
-        // to ensure that intersecting edges are always adjacent ...
+        // Now as we process these intersections, we must sometimes adjust the order to ensure that intersecting edges are
+        // always adjacent
         for (i in intersectList.indices) {
-            if (!edgesAdjacentInAEL(intersectList[i])) {
+            if (!intersectList[i].isAdjacent) {
                 var j = i + 1
-                while (!edgesAdjacentInAEL(intersectList[j])) {
-                    j++
-                }
-                // swap
-                intersectList.swap(i, j)
+                while (!intersectList[j].isAdjacent) j++
+                val node = intersectList[i]
+                intersectList[i] = intersectList[j]
+                intersectList[j] = node
             }
             val node = intersectList[i]
-            intersectEdges(node.edge1!!, node.edge2!!, node.pt)
-            swapPositionsInAEL(node.edge1, node.edge2)
-            node.edge1.curX = node.pt.x
-            node.edge2.curX = node.pt.x
-            checkJoinLeft(node.edge2, node.pt, true)
-            checkJoinRight(node.edge1, node.pt, true)
+            val e1 = node.edge1
+            val e2 = node.edge2
+            intersectEdges(e1, e2, node.pt)
+            swapPositionsInAEL(e1, e2)
+            e1.currX = node.pt.x
+            e2.currX = node.pt.x
+            checkJoinLeft(e2, node.pt, true)
+            checkJoinRight(e1, node.pt, true)
         }
     }
 
-    private fun swapPositionsInAEL(ae1: Active?, ae2: Active?) {
-        // preconditon: ae1 must be immediately to the left of ae2
-        val next = ae2!!.nextInAEL
-        if (next != null) {
-            next.prevInAEL = ae1
-        }
-        val prev = ae1!!.prevInAEL
-        if (prev != null) {
-            prev.nextInAEL = ae2
-        }
-        ae2.prevInAEL = prev
-        ae2.nextInAEL = ae1
-        ae1.prevInAEL = ae2
-        ae1.nextInAEL = next
-        if (ae2.prevInAEL == null) {
-            actives = ae2
-        }
+    // ---------------------------------------------------------------------------------------------------------------
+    // Joined edges
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private fun split(e: Active, pt: Point64) {
+        val isLeft = e.joinWith == JoinWith.Right
+        val left = if (isLeft) e else e.prevInAEL!!
+        val right = if (isLeft) e.nextInAEL!! else e
+        left.joinWith = JoinWith.None
+        right.joinWith = JoinWith.None
+        addLocalMinPoly(left, right, pt, true)
     }
 
-    private fun trimHorz(horzEdge: Active?, preserveCollinear: Boolean) {
-        var wasTrimmed = false
-        var pt = nextVertex(horzEdge!!)!!.pt
-        while (pt.y == horzEdge.top!!.y) {
-            // always trim 180 deg. spikes (in closed paths)
-            // but otherwise break if preserveCollinear = true
-            if (preserveCollinear && pt.x < horzEdge.top!!.x != horzEdge.bot!!.x < horzEdge.top!!.x) {
-                break
-            }
-            horzEdge.vertexTop = nextVertex(horzEdge)
-            horzEdge.top = pt
-            wasTrimmed = true
-            if (isMaxima(horzEdge)) {
-                break
-            }
-            pt = nextVertex(horzEdge)!!.pt
-        }
-        if (wasTrimmed) {
-            setDx(horzEdge) // +/-infinity
-        }
+    private fun checkJoinLeft(e: Active, pt: Point64, checkCurrX: Boolean = false) {
+        val prev = e.prevInAEL ?: return
+        if (!canJoin(e, prev, pt, checkCurrX, 0.25)) return
+        // linking the ring ends without pt cuts off the region between the edges if it is filled or the ends lie apart
+        if (e.outrec !== prev.outrec && (prev.isFront || !doRingEndsMeet(e, prev))) addOutPt(e, pt)
+        join(e, prev, prev, e, pt)
     }
 
-    private fun addToHorzSegList(op: OutPt?) {
-        if (op!!.outrec!!.isOpen) {
-            return
-        }
-        horzSegList.add(HorzSegment(op))
+    private fun checkJoinRight(e: Active, pt: Point64, checkCurrX: Boolean = false) {
+        val next = e.nextInAEL ?: return
+        if (!canJoin(e, next, pt, checkCurrX, 0.35)) return
+        if (e.outrec !== next.outrec && (e.isFront || !doRingEndsMeet(e, next))) addOutPt(e, pt)
+        join(e, next, e, next, pt)
     }
 
-    private fun getLastOp(hotEdge: Active?): OutPt? {
-        val outrec = hotEdge!!.outrec
-        return if (hotEdge === outrec!!.frontEdge) outrec!!.pts else outrec!!.pts!!.next
+    private fun canJoin(e: Active, other: Active, pt: Point64, checkCurrX: Boolean, maxDistSqrd: Double): Boolean {
+        if (!e.isHot || !other.isHot || e.isHorizontal || other.isHorizontal || e.isOpen || other.isOpen) return false
+        // avoid trivial joins
+        if ((pt.y < e.top.y + 2 || pt.y < other.top.y + 2) && (e.bot.y > pt.y || other.bot.y > pt.y)) return false
+        if (checkCurrX) {
+            if (perpendicDistFromLineSqrd(pt, other.bot, other.top) > maxDistSqrd) return false
+        } else if (e.currX != other.currX) {
+            return false
+        }
+        return isCollinear(e.top, pt, other.top) &&
+            // pt is exact at e's own vertex, where a rounded x match can hide a gap between the edges
+            (pt != e.bot || isCollinear(other.bot, pt, other.top))
     }
 
-    private fun doHorizontal(horz: Active?) /*-
-     * Notes: Horizontal edges (HEs) at scanline intersections (i.e. at the top or  *
-     * bottom of a scanbeam) are processed as if layered.The order in which HEs     *
-     * are processed doesn't matter. HEs intersect with the bottom vertices of      *
-     * other HEs[#] and with non-horizontal edges [*]. Once these intersections     *
-     * are completed, intermediate HEs are 'promoted' to the next edge in their     *
-     * bounds, and they in turn may be intersected[%] by other HEs.                 *
-     *                                                                              *
-     * eg: 3 horizontals at a scanline:    /   |                     /           /  *
-     *              |                     /    |     (HE3)o ========%========== o   *
-     *              o ======= o(HE2)     /     |         /         /                *
-     *          o ============#=========*======*========#=========o (HE1)           *
-     *         /              |        /       |       /                            *
-     *******************************************************************************/ {
-        var pt: Point64
-        val horzIsOpen = isOpen(horz)
-        val Y = horz!!.bot!!.y
-        val vertex_max: ClipperBase.Vertex? =
-            if (horzIsOpen) getCurrYMaximaVertex_Open(horz) else getCurrYMaximaVertex(horz)
+    private fun join(e: Active, other: Active, left: Active, right: Active, pt: Point64) {
+        val idx = e.outrec!!.idx
+        val otherIdx = other.outrec!!.idx
+        if (idx == otherIdx) {
+            addLocalMaxPoly(left, right, pt)
+        } else if (idx < otherIdx) {
+            joinOutrecPaths(e, other)
+        } else {
+            joinOutrecPaths(other, e)
+        }
+        left.joinWith = JoinWith.Right
+        right.joinWith = JoinWith.Left
+    }
 
-        // remove 180 deg.spikes and also simplify
-        // consecutive horizontals when PreserveCollinear = true
-        if (vertex_max != null && !horzIsOpen && vertex_max !== horz.vertexTop) {
-            trimHorz(horz, preserveCollinear)
-        }
-        var leftX: Long
-        val tempOutleftX = OutObject<Long>(null)
-        var rightX: Long
-        val tempOutrightX = OutObject<Long>(null)
-        var isLeftToRight = resetHorzDirection(horz, vertex_max, tempOutleftX, tempOutrightX)
-        rightX = tempOutrightX.argValue!!
-        leftX = tempOutleftX.argValue!!
-        if (isHotEdge(horz)) {
-            val op = addOutPt(horz, Point64(horz.curX, Y))
-            addToHorzSegList(op)
-        }
-        var currOutrec: OutRec? = horz.outrec
+    /** The ring ends of edges joined at pt can be linked directly when each lies within rounding of the other edge. */
+    private fun doRingEndsMeet(a: Active, b: Active): Boolean =
+        perpendicDistFromLineSqrd(getLastOp(a).pt, b.bot, b.top) <= 1 &&
+            perpendicDistFromLineSqrd(getLastOp(b).pt, a.bot, a.top) <= 1
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Horizontals and the top of the scanbeam
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private fun pushHorz(e: Active) {
+        e.nextInSEL = horizontals
+        horizontals = e
+    }
+
+    private fun doHorizontals() {
         while (true) {
-            // loops through consec. horizontal edges (if open)
-            var ae: Active? = if (isLeftToRight) horz.nextInAEL else horz.prevInAEL
-            while (ae != null) {
-                if (ae.vertexTop === vertex_max) {
-                    // do this first!!
-                    if (isHotEdge(horz) && isJoined(ae)) {
-                        split(ae, ae.top)
-                    }
-                    if (isHotEdge(horz)) {
-                        while (horz.vertexTop !== vertex_max) {
-                            addOutPt(horz, horz.top!!)
-                            updateEdgeIntoAEL(horz)
-                        }
-                        if (isLeftToRight) {
-                            addLocalMaxPoly(horz, ae, horz.top!!)
-                        } else {
-                            addLocalMaxPoly(ae, horz, horz.top!!)
-                        }
-                    }
-                    deleteFromAEL(ae)
-                    deleteFromAEL(horz)
+            val horz = horizontals ?: return
+            horizontals = horz.nextInSEL
+            doHorizontal(horz)
+        }
+    }
+
+    private fun trimHorz(horz: Active) {
+        var wasTrimmed = false
+        var pt = horz.nextVertex.pt
+        while (pt.y == horz.top.y) {
+            // always trim 180 deg. spikes (in closed paths) but otherwise break if preserveCollinear = true
+            if (preserveCollinear && (pt.x < horz.top.x) != (horz.bot.x < horz.top.x)) break
+            horz.vertexTop = horz.nextVertex
+            horz.top = pt
+            wasTrimmed = true
+            if (horz.isMaxima) break
+            pt = horz.nextVertex.pt
+        }
+        if (wasTrimmed) horz.updateDx()
+    }
+
+    private fun addTrialHorzJoin(op: OutPt) {
+        if (!op.outrec.isOpen) horzSegList.add(HorzSegment(op))
+    }
+
+    private fun isHorzLeftToRight(horz: Active, maxVertex: Vertex?): Boolean {
+        if (horz.bot.x != horz.top.x) return horz.currX < horz.top.x
+        // the horizontal edge is going nowhere
+        var e = horz.nextInAEL
+        while (e != null && e.vertexTop !== maxVertex) e = e.nextInAEL
+        return e != null
+    }
+
+    /*
+     * Notes: Horizontal edges (HEs) at scanline intersections (ie at the top or bottom of a scanbeam) are processed as if
+     * layered. The order in which HEs are processed doesn't matter. HEs intersect with the bottom vertices of other HEs[#]
+     * and with non-horizontal edges [*]. Once these intersections are completed, intermediate HEs are 'promoted' to the
+     * next edge in their bounds, and they in turn may be intersected[%] by other HEs.
+     *
+     * eg: 3 horizontals at a scanline:    /   |                     /           /
+     *              |                     /    |     (HE3)o ========%========== o
+     *              o ======= o(HE2)     /     |         /         /
+     *          o ============#=========*======*========#=========o (HE1)
+     *         /              |        /       |       /
+     */
+    private fun doHorizontal(horz: Active) {
+        val isOpen = horz.isOpen
+        val maxVertex = if (isOpen) getCurrYMaximaVertexOpen(horz) else getCurrYMaximaVertex(horz)
+        var isLeftToRight = isHorzLeftToRight(horz, maxVertex)
+        if (horz.isHot) addTrialHorzJoin(addOutPt(horz, Point64(horz.currX, horz.bot.y)))
+
+        while (true) { // loop through consec. horizontal edges
+            // currX moves while crossing other edges, the end doesn't
+            val endX = if (horz.bot.x == horz.top.x) horz.currX else horz.top.x
+            while (true) {
+                val e = (if (isLeftToRight) horz.nextInAEL else horz.prevInAEL) ?: break
+                if (e.vertexTop === maxVertex) {
+                    finishHorzAtMaxima(horz, e, maxVertex, isLeftToRight)
                     return
                 }
 
-                // if horzEdge is a maxima, keep going until we reach
-                // its maxima pair, otherwise check for break conditions
-                if (vertex_max !== horz.vertexTop || isOpenEnd(horz)) {
-                    // otherwise stop when 'ae' is beyond the end of the horizontal line
-                    if (isLeftToRight && ae.curX > rightX || !isLeftToRight && ae.curX < leftX) {
-                        break
-                    }
-                    if (ae.curX == horz.top!!.x && !isHorizontal(ae)) {
-                        pt = nextVertex(horz)!!.pt
-
-                        // to maximize the possibility of putting open edges into
-                        // solutions, we'll only break if it's past HorzEdge's end
-                        if (isOpen(ae) && !isSamePolyType(ae, horz) && !isHotEdge(ae)) {
-                            if (isLeftToRight && topX(ae, pt.y) > pt.x || !isLeftToRight && topX(ae, pt.y) < pt.x) {
-                                break
-                            }
-                        } else if (isLeftToRight &&
-                            topX(ae, pt.y) >= pt.x ||
-                            !isLeftToRight &&
-                            topX(
-                                ae,
-                                pt.y
-                            ) <= pt.x
-                        ) {
-                            break
-                        }
-                    }
+                // if horz is a maxima, keep going until we reach its maxima pair, otherwise check for break conditions
+                if ((maxVertex !== horz.vertexTop || horz.isOpenEnd) &&
+                    isBeyondHorz(e, horz, endX, isLeftToRight)
+                ) {
+                    break
                 }
-                pt = Point64(ae.curX, Y)
+
+                val pt = Point64(e.currX, horz.bot.y)
                 if (isLeftToRight) {
-                    intersectEdges(horz, ae, pt)
-                    swapPositionsInAEL(horz, ae)
-                    horz.curX = ae.curX
-                    ae = horz.nextInAEL
+                    intersectEdges(horz, e, pt)
+                    swapPositionsInAEL(horz, e)
+                    checkJoinLeft(e, pt)
                 } else {
-                    intersectEdges(ae, horz, pt)
-                    swapPositionsInAEL(ae, horz)
-                    horz.curX = ae.curX
-                    ae = horz.prevInAEL
+                    intersectEdges(e, horz, pt)
+                    swapPositionsInAEL(e, horz)
+                    checkJoinRight(e, pt)
                 }
-                if (isHotEdge(horz) && horz.outrec !== currOutrec) {
-                    currOutrec = horz.outrec
-                    addToHorzSegList(getLastOp(horz))
-                }
-            } // we've reached the end of this horizontal
+                horz.currX = e.currX
 
-            // check if we've finished looping
-            // through consecutive horizontals
-            if (horzIsOpen && isOpenEnd(horz)) {
-                // ie open at top
-                if (isHotEdge(horz)) {
-                    addOutPt(horz, horz.top!!)
-                    if (isFront(horz)) {
-                        horz.outrec!!.frontEdge = null
-                    } else {
-                        horz.outrec!!.backEdge = null
-                    }
-                    horz.outrec = null
+                // nb: horz may no longer belong to the outrec that got the new point
+                if (horz.isHot) addTrialHorzJoin(getLastOp(horz))
+            }
+
+            // check if we've finished with (consecutive) horizontals
+            if (isOpen && horz.isOpenEnd) { // ie open at top
+                if (horz.isHot) {
+                    addOutPt(horz, horz.top)
+                    endOpenPath(horz)
                 }
                 deleteFromAEL(horz)
                 return
             }
-            if (nextVertex(horz)!!.pt.y != horz.top!!.y) {
-                break
-            }
+            if (horz.nextVertex.pt.y != horz.top.y) break
 
-            // still more horizontals in bound to process ...
-            if (isHotEdge(horz)) {
-                addOutPt(horz, horz.top!!)
-            }
+            // still more horizontals in bound to process
+            if (horz.isHot) addOutPt(horz, horz.top)
             updateEdgeIntoAEL(horz)
-            if (preserveCollinear && !horzIsOpen && horzIsSpike(horz)) {
-                trimHorz(horz, true)
+            isLeftToRight = isHorzLeftToRight(horz, maxVertex)
+        }
+
+        if (horz.isHot) addTrialHorzJoin(addOutPt(horz, horz.top))
+        updateEdgeIntoAEL(horz) // end of an intermediate horizontal
+    }
+
+    private fun finishHorzAtMaxima(horz: Active, e: Active, maxVertex: Vertex?, isLeftToRight: Boolean) {
+        if (horz.isHot && e.isJoined) split(e, e.top)
+        if (horz.isHot) {
+            while (horz.vertexTop !== maxVertex) {
+                addOutPt(horz, horz.top)
+                updateEdgeIntoAEL(horz)
             }
-            val tempOutleftX2 = OutObject<Long>(null)
-            val tempOutrightX2 = OutObject<Long>(null)
-            isLeftToRight = resetHorzDirection(horz, vertex_max, tempOutleftX2, tempOutrightX2)
-            rightX = tempOutrightX2.argValue!!
-            leftX = tempOutleftX2.argValue!!
+            if (isLeftToRight) addLocalMaxPoly(horz, e, horz.top) else addLocalMaxPoly(e, horz, horz.top)
         }
-        if (isHotEdge(horz)) {
-            addOutPt(horz, horz.top!!)
-        }
-        updateEdgeIntoAEL(horz) // this is the end of an intermediate horiz.
+        deleteFromAEL(e)
+        deleteFromAEL(horz)
+    }
+
+    private fun isBeyondHorz(e: Active, horz: Active, endX: Long, isLeftToRight: Boolean): Boolean {
+        if (if (isLeftToRight) e.currX > endX else e.currX < endX) return true
+        if (e.currX != horz.top.x || e.isHorizontal) return false
+
+        val pt = horz.nextVertex.pt
+        // beyond e's ends this extrapolates its line, but within e it must stay within e
+        val x = if (pt.y < e.top.y || pt.y > e.bot.y) e.extrapolateX(pt.y) else e.topXWithinEdge(pt.y)
+        // otherwise we'll only break when horz's outslope is greater than e's. With open paths we'll only break once past
+        // horz's end
+        if (x == pt.x) return !(e.isOpen && e.polytype != horz.polytype && !e.isHot)
+        return (x > pt.x) == isLeftToRight
     }
 
     private fun doTopOfScanbeam(y: Long) {
-        sel = null // sel is reused to flag horizontals (see PushHorz below)
-        var ae = actives
-        while (ae != null) {
-            // NB 'ae' will never be horizontal here
-            if (ae.top!!.y == y) {
-                ae.curX = ae.top!!.x
-                if (isMaxima(ae)) {
-                    ae = doMaxima(ae) // TOP OF BOUND (MAXIMA)
+        if (isCurrXAtTop) {
+            // On a sorted beam every currX is already at y and only the edges ending at y change. Nothing below reorders
+            // the edges still to be visited, so visiting them in their AEL order matches the walk further down.
+            var e = topEdges
+            while (e != null) {
+                // an earlier doMaxima may have deleted it as a partner
+                if (!isDeleted(e)) if (e.isMaxima) doMaxima(e) else doIntermediateVertex(e)
+                e = e.nextAtTop
+            }
+            return
+        }
+
+        val isDeep = y < deepY
+        var e = actives
+        while (e != null) { // nb: e will never be horizontal here
+            if (e.top.y == y) {
+                e.currX = e.top.x
+                if (e.isMaxima) {
+                    e = doMaxima(e)
                     continue
                 }
-
-                // INTERMEDIATE VERTEX ...
-                if (isHotEdge(ae)) {
-                    addOutPt(ae, ae.top!!)
-                }
-                updateEdgeIntoAEL(ae)
-                if (isHorizontal(ae)) {
-                    pushHorz(ae) // horizontals are processed later
-                }
-            } else { // i.e. not the top of the edge
-                ae.curX = topX(ae, y)
+                doIntermediateVertex(e)
+            } else {
+                e.currX = if (isDeep) e.topXWithinEdge(y) else e.topX(y)
             }
-            ae = ae.nextInAEL
+            e = e.nextInAEL
         }
     }
 
-    private fun doMaxima(ae: Active): Active? {
-        var prevE: Active? = null
-        var nextE: Active?
-        var maxPair: Active? = null
-        prevE = ae.prevInAEL
-        nextE = ae.nextInAEL
-        if (isOpenEnd(ae)) {
-            if (isHotEdge(ae)) {
-                addOutPt(ae, ae.top!!)
+    private fun doIntermediateVertex(e: Active) {
+        if (e.isHot) addOutPt(e, e.top)
+        updateEdgeIntoAEL(e)
+        if (e.isHorizontal) pushHorz(e) // horizontals are processed later
+    }
+
+    /** Returns the edge to go on with. */
+    private fun doMaxima(e: Active): Active? {
+        val prev = e.prevInAEL
+        var next = e.nextInAEL
+        if (e.isOpenEnd) {
+            if (e.isHot) addOutPt(e, e.top)
+            if (!e.isHorizontal) {
+                if (e.isHot) endOpenPath(e)
+                deleteFromAEL(e)
             }
-            if (!isHorizontal(ae)) {
-                if (isHotEdge(ae)) {
-                    if (isFront(ae)) {
-                        ae.outrec!!.frontEdge = null
-                    } else {
-                        ae.outrec!!.backEdge = null
-                    }
-                    ae.outrec = null
-                }
-                deleteFromAEL(ae)
-            }
-            return nextE
-        }
-        maxPair = getMaximaPair(ae)
-        if (maxPair == null) {
-            return nextE // eMaxPair is horizontal
-        }
-        if (isJoined(ae)) {
-            split(ae, ae.top)
-        }
-        if (isJoined(maxPair)) {
-            split(maxPair, maxPair.top)
+            return next
         }
 
-        // only non-horizontal maxima here.
-        // process any edges between maxima pair ...
-        while (nextE != maxPair) {
-            intersectEdges(ae, nextE!!, ae.top!!)
-            swapPositionsInAEL(ae, nextE)
-            nextE = ae.nextInAEL
-        }
-        if (isOpen(ae)) {
-            if (isHotEdge(ae)) {
-                addLocalMaxPoly(ae, maxPair, ae.top!!)
-            }
-            deleteFromAEL(maxPair)
-            deleteFromAEL(ae)
-            return if (prevE != null) prevE.nextInAEL else actives
-        }
+        val maxPair = getMaximaPair(e) ?: return next // the pair is horizontal
+        if (e.isJoined) split(e, e.top)
+        if (maxPair.isJoined) split(maxPair, maxPair.top)
 
-        // here ae.nextInAel == ENext == EMaxPair ...
-        if (isHotEdge(ae)) {
-            addLocalMaxPoly(ae, maxPair, ae.top!!)
+        // only non-horizontal maxima here. Process any edges between the maxima pair
+        while (next !== maxPair) {
+            intersectEdges(e, next!!, e.top)
+            swapPositionsInAEL(e, next)
+            next = e.nextInAEL
         }
-        deleteFromAEL(ae)
+        if (e.isHot) addLocalMaxPoly(e, maxPair, e.top)
+        deleteFromAEL(e)
         deleteFromAEL(maxPair)
-        return if (prevE != null) prevE.nextInAEL else actives
+        return if (prev != null) prev.nextInAEL else actives
     }
 
-    private fun split(e: Active?, currPt: Point64?) {
-        if (e!!.joinWith == JoinWith.Right) {
-            e.joinWith = JoinWith.None
-            e.nextInAEL!!.joinWith = JoinWith.None
-            addLocalMinPoly(e, e.nextInAEL, currPt, true)
+    // ---------------------------------------------------------------------------------------------------------------
+    // Horizontal joins
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** Finds the ends of the segment. Returns false if it has no length or is known already. */
+    private fun updateHorzSegment(hs: HorzSegment): Boolean {
+        val op = hs.leftOp
+        val outrec = getRealOutRec(op.outrec)!!
+        val y = op.pt.y
+        var opP = op
+        var opN = op
+        if (outrec.frontEdge != null) {
+            val opA = outrec.pts!!
+            val opZ = opA.next
+            while (opP !== opZ && opP.prev.pt.y == y) opP = opP.prev
+            while (opN !== opA && opN.next.pt.y == y) opN = opN.next
         } else {
-            e.joinWith = JoinWith.None
-            e.prevInAEL!!.joinWith = JoinWith.None
-            addLocalMinPoly(e.prevInAEL, e, currPt, true)
-        }
-    }
-
-    private fun checkJoinLeft(e: Active?, pt: Point64, checkCurrX: Boolean = false) {
-        val prev: Active? = e!!.prevInAEL
-
-        if (prev == null || isOpen(e) || isOpen(prev) || !isHotEdge(e) || !isHotEdge(prev)) {
-            return
+            while (opP.prev !== opN && opP.prev.pt.y == y) opP = opP.prev
+            while (opN.next !== opP && opN.next.pt.y == y) opN = opN.next
         }
 
-        if ((pt.y < e.top!!.y + 2 || pt.y < prev.top!!.y + 2) &&
-            // avoid trivial joins
-            ((e.bot!!.y > pt.y) || (prev.bot!!.y > pt.y))
-        ) {
-            return // (#490)
+        val hasLength = opP.pt.x != opN.pt.x
+        if (hasLength) {
+            hs.leftToRight = opP.pt.x < opN.pt.x
+            hs.leftOp = if (hs.leftToRight) opP else opN
+            hs.rightOp = if (hs.leftToRight) opN else opP
         }
-
-        if (checkCurrX) {
-            if (perpendicDistFromLineSqrd(pt, prev.bot!!, prev.top!!) > 0.25) {
-                return
-            }
-        } else if (e.curX != prev.curX) {
-            return
+        if (!hasLength || hs.leftOp.hasHorz) {
+            hs.rightOp = null // (for sorting)
+            return false
         }
-
-        if (crossProduct(e.top!!, pt, prev.top!!) != 0.0) {
-            return
-        }
-
-        if (e.outrec!!.idx == prev.outrec!!.idx) {
-            addLocalMaxPoly(prev, e, pt)
-        } else if (e.outrec!!.idx < prev.outrec!!.idx) {
-            joinOutrecPaths(e, prev)
-        } else {
-            joinOutrecPaths(prev, e)
-        }
-
-        prev.joinWith = JoinWith.Right
-        e.joinWith = JoinWith.Left
-    }
-
-    private fun checkJoinRight(e: Active?, pt: Point64, checkCurrX: Boolean = false) {
-        val next: Active? = e!!.nextInAEL
-
-        if (isOpen(e) || !isHotEdge(e) || isJoined(e) || next == null || isOpen(next) || !isHotEdge(next)) {
-            return
-        }
-
-        if ((pt.y < e.top!!.y + 2 || pt.y < next.top!!.y + 2) &&
-            // avoid trivial joins
-            ((e.bot!!.y > pt.y) || (next.bot!!.y > pt.y))
-        ) {
-            return // (#490)
-        }
-
-        if (checkCurrX) {
-            if (perpendicDistFromLineSqrd(pt, next.bot!!, next.top!!) > 0.25) {
-                return
-            }
-        } else if (e.curX != next.curX) {
-            return
-        }
-
-        if (crossProduct(e.top!!, pt, next.top!!) != 0.0) {
-            return
-        }
-
-        if (e.outrec!!.idx == next.outrec!!.idx) {
-            addLocalMaxPoly(e, next, pt)
-        } else if (e.outrec!!.idx < next.outrec!!.idx) {
-            joinOutrecPaths(e, next)
-        } else {
-            joinOutrecPaths(next, e)
-        }
-
-        e.joinWith = JoinWith.Right
-        next.joinWith = JoinWith.Left
+        hs.leftOp.hasHorz = true
+        return true
     }
 
     private fun convertHorzSegsToJoins() {
-        var k = 0
-        for (hs in horzSegList) {
-            if (updateHorzSegment(hs)) {
-                k++
+        val count = horzSegList.count { updateHorzSegment(it) }
+        if (count < 2) return
+        // the segments without a right end go last
+        horzSegList.sortWith { a, b ->
+            when {
+                a.rightOp == null -> if (b.rightOp == null) 0 else 1
+                b.rightOp == null -> -1
+                else -> a.leftOp.pt.x.compareTo(b.leftOp.pt.x)
             }
         }
-        if (k < 2) {
-            return
-        }
-        horzSegList.sortWith(HorzSegSorter())
-        for (i in 0 until k - 1) {
+
+        // The segments after hs1 stay sorted by left end until a join moves an hs2's leftOp to another x. While they do,
+        // once one starts at or past hs1's right end the rest do too.
+        var isSorted = true
+        for (i in 0 until count - 1) {
             val hs1 = horzSegList[i]
-            // for each HorzSegment, find others that overlap
-            for (j in i + 1 until k) {
+            for (j in i + 1 until count) {
                 val hs2 = horzSegList[j]
-                if (hs2.leftOp!!.pt.x >= hs1.rightOp!!.pt.x) {
-                    break
-                }
-                if (hs2.leftToRight == hs1.leftToRight || hs2.rightOp!!.pt.x <= hs1.leftOp!!.pt.x) {
+                if (hs2.leftOp.pt.x >= hs1.rightOp!!.pt.x) {
+                    if (isSorted) break
                     continue
                 }
-                val curr_y = hs1.leftOp!!.pt.y
+                if (hs2.leftToRight == hs1.leftToRight || hs2.rightOp!!.pt.x <= hs1.leftOp.pt.x) continue
+
+                val leftX = hs2.leftOp.pt.x
+                val y = hs1.leftOp.pt.y
                 if (hs1.leftToRight) {
-                    while (hs1.leftOp!!.next.pt.y == curr_y && hs1.leftOp!!.next.pt.x <= hs2.leftOp!!.pt.x) {
-                        hs1.leftOp = hs1.leftOp!!.next
+                    while (hs1.leftOp.next.pt.y == y && hs1.leftOp.next.pt.x <= hs2.leftOp.pt.x) {
+                        hs1.leftOp = hs1.leftOp.next
                     }
-                    while (hs2.leftOp!!.prev!!.pt.y == curr_y && hs2.leftOp!!.prev!!.pt.x <= hs1.leftOp!!.pt.x) {
-                        hs2.leftOp = hs2.leftOp!!.prev
+                    while (hs2.leftOp.prev.pt.y == y && hs2.leftOp.prev.pt.x <= hs1.leftOp.pt.x) {
+                        hs2.leftOp = hs2.leftOp.prev
                     }
-                    val join = HorzJoin(
-                        duplicateOp(hs1.leftOp!!, true),
-                        duplicateOp(
-                            hs2.leftOp!!,
-                            false
-                        )
-                    )
-                    _horzJoinList.add(join)
+                    horzJoinList.add(HorzJoin(hs1.leftOp.duplicate(true), hs2.leftOp.duplicate(false)))
                 } else {
-                    while (hs1.leftOp!!.prev!!.pt.y == curr_y && hs1.leftOp!!.prev!!.pt.x <= hs2.leftOp!!.pt.x) {
-                        hs1.leftOp = hs1.leftOp!!.prev
+                    while (hs1.leftOp.prev.pt.y == y && hs1.leftOp.prev.pt.x <= hs2.leftOp.pt.x) {
+                        hs1.leftOp = hs1.leftOp.prev
                     }
-                    while (hs2.leftOp!!.next.pt.y == curr_y && hs2.leftOp!!.next.pt.x <= hs1.leftOp!!.pt.x) {
-                        hs2.leftOp = hs2.leftOp!!.next
+                    while (hs2.leftOp.next.pt.y == y && hs2.leftOp.next.pt.x <= hs1.leftOp.pt.x) {
+                        hs2.leftOp = hs2.leftOp.next
                     }
-                    val join = HorzJoin(
-                        duplicateOp(hs2.leftOp!!, true),
-                        duplicateOp(
-                            hs1.leftOp!!,
-                            false
-                        )
-                    )
-                    _horzJoinList.add(join)
+                    horzJoinList.add(HorzJoin(hs2.leftOp.duplicate(true), hs1.leftOp.duplicate(false)))
                 }
+                isSorted = isSorted && hs2.leftOp.pt.x == leftX
             }
         }
+    }
+
+    private fun relabel(outrec: OutRec) {
+        outrec.pts!!.forEachOp { it.outrec = outrec }
+    }
+
+    private fun relabelAndGetBounds(outrec: OutRec): Rect64 {
+        val pt = outrec.pts!!.pt
+        val bounds = Rect64(pt.x, pt.y, pt.x, pt.y)
+        outrec.pts!!.forEachOp {
+            it.outrec = outrec
+            bounds.left = min(bounds.left, it.pt.x)
+            bounds.right = max(bounds.right, it.pt.x)
+            bounds.top = min(bounds.top, it.pt.y)
+            bounds.bottom = max(bounds.bottom, it.pt.y)
+        }
+        return bounds
     }
 
     private fun processHorzJoins() {
-        for (j in _horzJoinList) {
-            val or1 = getRealOutRec(j.op1.outrec)
-            var or2 = getRealOutRec(j.op2.outrec)
-            val op1b = j.op1.next
-            val op2b = j.op2.prev
-            j.op1.next = j.op2
-            j.op2.prev = j.op1
+        // A ring that splits off one piece after another leaves the long rest in the new outrec each time, then splits that
+        // again. Bounds taken while relabelling the rest spare walking it for each of the piece's points.
+        var lastSplit: OutRec? = null
+        for (join in horzJoinList) {
+            val outrec1 = getRealOutRec(join.op1.outrec)!!
+            val outrec2 = getRealOutRec(join.op2.outrec)!!
+            val op1b = join.op1.next
+            val op2b = join.op2.prev
+            join.op1.next = join.op2
+            join.op2.prev = join.op1
             op1b.prev = op2b
-            op2b!!.next = op1b
-            if (or1 === or2) {
-                or2 = OutRec()
-                or2.pts = op1b
-                fixOutRecPts(or2)
-                if (or1!!.pts!!.outrec === or2) {
-                    or1!!.pts = j.op1
-                    or1.pts!!.outrec = or1
-                }
+            op2b.next = op1b
+
+            if (outrec1 === outrec2) { // 'join' is really a split
+                lastSplit = splitAtHorzJoin(outrec1, join.op1, op1b, outrec1 === lastSplit) ?: lastSplit
+            } else { // joining, not splitting
+                if (!outrec2.isSweepRing || outrec1.isSweepOuter != outrec2.isSweepOuter) outrec1.isSweepRing = false
+                // the sweep's side tests against outrec2 say nothing about outrec1, so a chain through it must stop
+                outrec2.isSweepRing = false
+                outrec2.pts = null
                 if (usingPolytree) {
-                    if (path1InsidePath2(or2.pts!!, or1!!.pts!!)) {
-                        setOwner(or2, or1)
-                    } else if (path1InsidePath2(or1.pts!!, or2.pts!!)) {
-                        setOwner(or1, or2)
-                    } else {
-                        if (or1.splits == null) {
-                            or1.splits = mutableListOf()
-                        }
-                        or1.splits!!.add(or2.idx) // (#498)
-                        or2.owner = or1
+                    setOwner(outrec2, outrec1)
+                    val splits = outrec2.splits
+                    if (splits != null) { // #618
+                        for (split in splits) if (split !== outrec1) outrec1.addSplit(split) // #987
+                        splits.clear()
                     }
                 } else {
-                    or2.owner = or1
-                }
-                outrecList.add(or2)
-            } else {
-                or2!!.pts = null
-                if (usingPolytree) {
-                    setOwner(or2, or1!!)
-                } else {
-                    or2.owner = or1
+                    outrec2.owner = outrec1
                 }
             }
         }
     }
 
-    private fun cleanCollinear(outrec: OutRec?) {
-        var outrec = outrec
-        outrec = getRealOutRec(outrec)
-        if (outrec == null || outrec.isOpen) {
-            return
-        }
-        if (!isValidClosedPath(outrec.pts)) {
-            outrec.pts = null
-            return
-        }
-        var startOp = outrec.pts
-        var op2 = startOp
-        while (true) {
-            // NB if preserveCollinear == true, then only remove 180 deg. spikes
-            if (crossProduct(op2!!.prev!!.pt, op2.pt, op2.next.pt) == 0.0 &&
-                (
-                    op2.pt.opEquals(op2.prev!!.pt) ||
-                        op2.pt.opEquals(op2.next.pt) ||
-                        !preserveCollinear ||
-                        dotProduct(
-                            op2.prev!!.pt,
-                            op2.pt,
-                            op2.next.pt
-                        ) < 0
-                    )
-            ) {
-                if (op2 == outrec.pts) {
-                    outrec.pts = op2.prev
-                }
-                op2 = disposeOutPt(op2)
-                if (!isValidClosedPath(op2)) {
-                    outrec.pts = null
-                    return
-                }
-                startOp = op2
-                continue
-            }
-            op2 = op2.next
-            if (op2 == startOp) {
-                break
-            }
-        }
-        fixSelfIntersects(outrec)
-    }
+    /** Puts the ring of op2 into a new outrec. Returns it if its owner matters. */
+    private fun splitAtHorzJoin(outrec: OutRec, op1: OutPt, op2: OutPt, splitsAgain: Boolean): OutRec? {
+        outrec.isSweepRing = false
+        val newOutrec = newOutRec()
+        newOutrec.pts = op2
+        var newBounds: Rect64? = null
+        if (usingPolytree && splitsAgain) newBounds = relabelAndGetBounds(newOutrec) else relabel(newOutrec)
 
-    private fun doSplitOp(outrec: OutRec, splitOp: OutPt) {
-        // splitOp.prev <=> splitOp &&
-        // splitOp.next <=> splitOp.next.next are intersecting
-        val prevOp = splitOp.prev
-        val nextNextOp = splitOp.next.next
-        outrec.pts = prevOp
-        // 		OutPt result = prevOp;
-        val tmp = PointD()
-        getIntersectPoint(prevOp!!.pt, splitOp.pt, splitOp.next.pt, nextNextOp.pt, tmp)
-        val ip = Point64(tmp)
-        val area1 = area(prevOp)
-        val absArea1: Double = abs(area1)
-        if (absArea1 < 2) {
-            outrec.pts = null
-            return
+        // if outrec.pts has moved to the new one then update it
+        if (outrec.pts!!.outrec === newOutrec) {
+            outrec.pts = op1
+            op1.outrec = outrec
         }
-
-        // nb: area1 is the path's area *before* splitting, whereas area2 is
-        // the area of the triangle containing splitOp & splitOp.next.
-        // So the only way for these areas to have the same sign is if
-        // the split triangle is larger than the path containing prevOp or
-        // if there's more than one self=intersection.
-        val area2 = areaTriangle(ip, splitOp.pt, splitOp.next.pt)
-        val absArea2: Double = abs(area2)
-
-        // de-link splitOp and splitOp.next from the path
-        // while inserting the intersection point
-        if (ip.opEquals(prevOp.pt) || ip.opEquals(nextNextOp.pt)) {
-            nextNextOp.prev = prevOp
-            prevOp.next = nextNextOp
-        } else {
-            val newOp2 = OutPt(ip, outrec)
-            newOp2.prev = prevOp
-            newOp2.next = nextNextOp
-            nextNextOp.prev = newOp2
-            prevOp.next = newOp2
-        }
-        if (absArea2 > 1 && (absArea2 > absArea1 || area2 > 0 == area1 > 0)) {
-            val newOutRec = newOutRec()
-            newOutRec.owner = outrec.owner
-            splitOp.outrec = newOutRec
-            splitOp.next.outrec = newOutRec
-            if (usingPolytree) {
-                if (outrec.splits == null) {
-                    outrec.splits = mutableListOf<Int>()
-                }
-                outrec.splits!!.add(newOutRec.idx)
-            }
-            val newOp = OutPt(ip, newOutRec)
-            newOp.prev = splitOp.next
-            newOp.next = splitOp
-            newOutRec.pts = newOp
-            splitOp.prev = newOp
-            splitOp.next.next = newOp
-        }
-        // else { splitOp = null; splitOp.next = null; }
-    }
-
-    private fun fixSelfIntersects(outrec: OutRec) {
-        var op2 = outrec.pts
-        while (true) {
-            // triangles can't self-intersect
-            if (op2!!.prev === op2!!.next.next) {
-                break
-            }
-            if (segsIntersect(op2!!.prev!!.pt, op2.pt, op2.next.pt, op2.next.next.pt)) {
-                doSplitOp(outrec, op2)
-                if (outrec.pts == null) {
-                    return
-                }
-                op2 = outrec.pts
-                continue
-            } else {
-                op2 = op2.next
-            }
-            if (op2 === outrec.pts) {
-                break
-            }
-        }
-    }
-
-    protected fun buildPaths(solutionClosed: Paths64, solutionOpen: Paths64): Boolean {
-        solutionClosed.clear()
-        solutionOpen.clear()
-        var i = 0
-        // _outrecList.Count is not static here because
-        // CleanCollinear can indirectly add additional OutRec
-        while (i < outrecList.size) {
-            val outrec = outrecList[i++]
-            if (outrec.pts == null) {
-                continue
-            }
-            val path = Path64()
-            if (outrec.isOpen) {
-                if (buildPath(outrec.pts, reverseSolution, true, path)) {
-                    solutionOpen.add(path)
-                }
-            } else {
-                cleanCollinear(outrec)
-                // closed paths should always return a Positive orientation
-                // except when reverseSolution == true
-                if (buildPath(outrec.pts, reverseSolution, false, path)) {
-                    solutionClosed.add(path)
-                }
-            }
-        }
-        return true
-    }
-
-    private fun checkBounds(outrec: OutRec?): Boolean {
-        if (outrec!!.pts == null) {
-            return false
-        }
-        if (!outrec.bounds.isEmpty()) {
-            return true
-        }
-        cleanCollinear(outrec)
-        if (outrec.pts == null || !buildPath(outrec.pts, reverseSolution, false, outrec.path)) {
-            return false
-        }
-        outrec.bounds = getBounds(outrec.path)
-        return true
-    }
-
-    private fun checkSplitOwner(outrec: OutRec): Boolean {
-        for (i in outrec.owner!!.splits!!) {
-            val split: OutRec? = getRealOutRec(outrecList[i])
-            if (split != null &&
-                split != outrec &&
-                split != outrec.owner &&
-                checkBounds(split) &&
-                split.bounds.contains(outrec.bounds) &&
-                path1InsidePath2(outrec.pts!!, split.pts!!)
-            ) {
-                outrec.owner = split // found in split
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun recursiveCheckOwners(outrec: OutRec?, polypath: PolyPathBase) {
-        // pre-condition: outrec will have valid bounds
-        // post-condition: if a valid path, outrec will have a polypath
-        if (outrec!!.polypath != null || outrec.bounds.isEmpty()) {
-            return
-        }
-
-        while (outrec.owner != null) {
-            if (outrec.owner!!.splits != null && checkSplitOwner(outrec)) {
-                break
-            }
-            if (outrec.owner!!.pts != null &&
-                checkBounds(outrec.owner) &&
-                path1InsidePath2(outrec.pts!!, outrec.owner!!.pts!!)
-            ) {
-                break
-            }
-            outrec.owner = outrec.owner!!.owner
-        }
-
-        if (outrec.owner != null) {
-            if (outrec.owner!!.polypath == null) {
-                recursiveCheckOwners(outrec.owner, polypath)
-            }
-            outrec.polypath = outrec.owner!!.polypath!!.addChild(outrec.path)
-        } else {
-            outrec.polypath = polypath.addChild(outrec.path)
-        }
-    }
-
-    protected fun buildTree(polytree: PolyPathBase, solutionOpen: Paths64) {
-        polytree.clear()
-        solutionOpen.clear()
-        var i = 0
-        // _outrecList.Count is not static here because
-        // CheckBounds below can indirectly add additional
-        // OutRec (via FixOutRecPts & CleanCollinear)
-        while (i < outrecList.size) {
-            val outrec = outrecList[i++]
-            if (outrec.pts == null) {
-                continue
-            }
-            if (outrec.isOpen) {
-                val open_path = Path64()
-                if (buildPath(outrec.pts, reverseSolution, true, open_path)) {
-                    solutionOpen.add(open_path)
-                }
-                continue
-            }
-            if (checkBounds(outrec)) {
-                recursiveCheckOwners(outrec, polytree)
-            }
-        }
-    }
-
-    fun getBounds(): Rect64 {
-        val bounds = Clipper.InvalidRect64.clone()
-        for (t in vertexList) {
-            var v = t
-            do {
-                if (v!!.pt.x < bounds.left) {
-                    bounds.left = v.pt.x
-                }
-                if (v.pt.x > bounds.right) {
-                    bounds.right = v.pt.x
-                }
-                if (v.pt.y < bounds.top) {
-                    bounds.top = v.pt.y
-                }
-                if (v.pt.y > bounds.bottom) {
-                    bounds.bottom = v.pt.y
-                }
-                v = v.next
-            } while (v !== t)
-        }
-        return if (bounds.isEmpty()) Rect64(0, 0, 0, 0) else bounds
-    }
-
-    companion object {
-        private fun isOdd(v: Int): Boolean {
-            return v and 1 != 0
-        }
-
-        private fun isHotEdge(ae: Active?): Boolean {
-            return ae!!.outrec != null
-        }
-
-        private fun isOpen(ae: Active?): Boolean {
-            return ae!!.localMin.isOpen
-        }
-
-        private fun isOpenEnd(ae: Active?): Boolean {
-            return ae!!.localMin.isOpen && isOpenEnd(ae.vertexTop)
-        }
-
-        private fun isOpenEnd(v: Vertex?): Boolean {
-            return v!!.flags and (VertexFlags.OpenStart or VertexFlags.OpenEnd) != VertexFlags.None
-        }
-
-        private fun getPrevHotEdge(ae: Active?): Active? {
-            var prev = ae!!.prevInAEL
-            while (prev != null && (isOpen(prev) || !isHotEdge(prev))) {
-                prev = prev.prevInAEL
-            }
-            return prev
-        }
-
-        private fun isFront(ae: Active?): Boolean {
-            return ae === ae!!.outrec!!.frontEdge
-        }
-
-        private fun getDx(pt1: Point64, pt2: Point64): Double {
-            /*-
-             *  Dx:                             0(90deg)                                    *
-             *                                  |                                           *
-             *               +inf (180deg) <--- o --. -inf (0deg)                           *
-             *******************************************************************************/
-            val dy = (pt2.y - pt1.y).toDouble()
-            if (dy != 0.0) {
-                return (pt2.x - pt1.x) / dy
-            }
-            return if (pt2.x > pt1.x) {
-                Double.NEGATIVE_INFINITY
-            } else {
-                Double.POSITIVE_INFINITY
-            }
-        }
-
-        private fun topX(ae: Active, currentY: Long): Long {
-            if (currentY == ae.top!!.y || ae.top!!.x == ae.bot!!.x) {
-                return ae.top!!.x
-            }
-            return if (currentY == ae.bot!!.y) {
-                ae.bot!!.x
-            } else {
-                ae.bot!!.x + (ae.dx * (currentY - ae.bot!!.y)).roundToLong()
-            }
-        }
-
-        private fun isHorizontal(ae: Active): Boolean {
-            return ae.top!!.y == ae.bot!!.y
-        }
-
-        private fun isHeadingRightHorz(ae: Active): Boolean {
-            return Double.NEGATIVE_INFINITY == ae.dx
-        }
-
-        private fun isHeadingLeftHorz(ae: Active): Boolean {
-            return Double.POSITIVE_INFINITY == ae.dx
-        }
-
-        private fun swapActives(ae1: RefObject<Active>, ae2: RefObject<Active>) {
-            val temp = ae1.argValue
-            ae1.argValue = ae2.argValue
-            ae2.argValue = temp
-        }
-
-        private fun getPolyType(ae: Active): PathType? {
-            return ae.localMin.polytype
-        }
-
-        private fun isSamePolyType(ae1: Active, ae2: Active): Boolean {
-            return ae1.localMin.polytype === ae2.localMin.polytype
-        }
-
-        private fun setDx(ae: Active) {
-            ae.dx = getDx(ae.bot!!, ae.top!!)
-        }
-
-        private fun nextVertex(ae: Active): Vertex? {
-            return if (ae.windDx > 0) {
-                ae.vertexTop!!.next
-            } else {
-                ae.vertexTop!!.prev
-            }
-        }
-
-        private fun prevPrevVertex(ae: Active): Vertex? {
-            return if (ae.windDx > 0) {
-                ae.vertexTop!!.prev!!.prev
-            } else {
-                ae.vertexTop!!.next!!.next
-            }
-        }
-
-        private fun isMaxima(vertex: Vertex): Boolean {
-            return vertex.flags and VertexFlags.LocalMax != VertexFlags.None
-        }
-
-        private fun isMaxima(ae: Active): Boolean {
-            return isMaxima(ae.vertexTop!!)
-        }
-
-        private fun getMaximaPair(ae: Active): Active? {
-            var ae2: Active? = null
-            ae2 = ae.nextInAEL
-            while (ae2 != null) {
-                if (ae2.vertexTop === ae.vertexTop) {
-                    return ae2 // Found!
-                }
-                ae2 = ae2.nextInAEL
-            }
+        if (!usingPolytree) {
+            newOutrec.owner = outrec
             return null
         }
 
-        private fun getCurrYMaximaVertex_Open(ae: Active): Vertex? {
-            var result: Vertex? = ae.vertexTop
-            if (ae.windDx > 0) {
-                while (result!!.next!!.pt.y == result.pt.y &&
-                    result.flags and (VertexFlags.OpenEnd or VertexFlags.LocalMax) == VertexFlags.None
-                ) {
-                    result = result.next
-                }
-            } else {
-                while (result!!.prev!!.pt.y == result.pt.y &&
-                    result.flags and (VertexFlags.OpenEnd or VertexFlags.LocalMax) == VertexFlags.None
-                ) {
-                    result = result.prev
-                }
-            }
-            if (!isMaxima(result)) {
-                result = null // not a maxima
-            }
-            return result
+        // #498, #520, #584, D#576, #618
+        if (path2ContainsPath1(outrec.pts!!, newOutrec.pts!!, newBounds)) {
+            val pts = outrec.pts
+            outrec.pts = newOutrec.pts
+            newOutrec.pts = pts
+            relabel(outrec)
+            relabel(newOutrec)
+            newOutrec.owner = outrec // the new one is now inside
+        } else if (path2ContainsPath1(newOutrec.pts!!, outrec.pts!!)) {
+            newOutrec.owner = outrec
+        } else {
+            newOutrec.owner = outrec.owner
         }
+        outrec.addSplit(newOutrec)
+        return newOutrec
+    }
 
-        private fun getCurrYMaximaVertex(ae: Active): Vertex? {
-            var result = ae.vertexTop
-            if (ae.windDx > 0) {
-                while (result!!.next!!.pt.y == result.pt.y) {
-                    result = result.next
-                }
-            } else {
-                while (result!!.prev!!.pt.y == result.pt.y) {
-                    result = result.prev
-                }
-            }
-            if (!isMaxima(result)) {
-                result = null // not a maxima
-            }
-            return result
+    // ---------------------------------------------------------------------------------------------------------------
+    // Cleaning
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private fun cleanCollinear(ring: OutRec) {
+        val outrec = getRealOutRec(ring) ?: return
+        if (outrec.isOpen) return
+        // rings split off while cleaning are triangles, which cleaning leaves as they are, so by a twist's turn every ring
+        // but the pending twists has its final winding
+        val isJudged = outrec.isPending
+        val pts = outrec.pts!!
+        if (pts.next === pts ||
+            pts.next === pts.prev ||
+            (isJudged && !twistLoop(outrec).isRegion(minimaList, outrecList, false))
+        ) {
+            outrec.dispose()
+            return
         }
+        outrec.isPending = false
 
-        private fun setSides(outrec: OutRec, startEdge: Active?, endEdge: Active?) {
-            outrec.frontEdge = startEdge
-            outrec.backEdge = endEdge
-        }
-
-        private fun swapOutrecs(ae1: Active, ae2: Active) {
-            val or1 = ae1.outrec // at least one edge has
-            val or2 = ae2.outrec // an assigned outrec
-            if (or1 === or2) {
-                val ae = or1!!.frontEdge
-                or1.frontEdge = or1.backEdge
-                or1.backEdge = ae
-                return
-            }
-            if (or1 != null) {
-                if (ae1 === or1.frontEdge) {
-                    or1.frontEdge = ae2
-                } else {
-                    or1.backEdge = ae2
-                }
-            }
-            if (or2 != null) {
-                if (ae2 === or2.frontEdge) {
-                    or2.frontEdge = ae1
-                } else {
-                    or2.backEdge = ae1
-                }
-            }
-            ae1.outrec = or2
-            ae2.outrec = or1
-        }
-
-        private fun setOwner(outrec: OutRec, newOwner: OutRec) {
-            // precondition1: new_owner is never null
-            while (newOwner.owner != null && newOwner.owner!!.pts == null) {
-                newOwner.owner = newOwner.owner!!.owner
-            }
-
-            // make sure that outrec isn't an owner of newOwner
-            var tmp: OutRec? = newOwner
-            while (tmp != null && tmp !== outrec) {
-                tmp = tmp.owner
-            }
-            if (tmp != null) {
-                newOwner.owner = outrec.owner
-            }
-            outrec.owner = newOwner
-        }
-
-        private fun area(op: OutPt): Double {
-            // https://en.wikipedia.org/wiki/Shoelaceformula
-            var area = 0.0
-            var op2 = op
-            do {
-                area += ((op2.prev!!.pt.y + op2.pt.y) * (op2.prev!!.pt.x - op2.pt.x)).toDouble()
-                op2 = op2.next
-            } while (op2 !== op)
-            return area * 0.5
-        }
-
-        private fun areaTriangle(pt1: Point64, pt2: Point64, pt3: Point64): Double {
-            return (
-                (pt3.y + pt1.y) * (pt3.x - pt1.x) + (pt1.y + pt2.y) * (pt1.x - pt2.x) +
-                    (pt2.y + pt3.y) * (pt2.x - pt3.x)
-                ).toDouble()
-        }
-
-        private fun getRealOutRec(outRec: OutRec?): OutRec? {
-            var outRec = outRec
-            while (outRec != null && outRec.pts == null) {
-                outRec = outRec.owner
-            }
-            return outRec
-        }
-
-        private fun uncoupleOutRec(ae: Active) {
-            val outrec = ae.outrec ?: return
-            outrec.frontEdge!!.outrec = null
-            outrec.backEdge!!.outrec = null
-            outrec.frontEdge = null
-            outrec.backEdge = null
-        }
-
-        private fun outrecIsAscending(hotEdge: Active): Boolean {
-            return hotEdge === hotEdge.outrec!!.frontEdge
-        }
-
-        private fun swapFrontBackSides(outrec: OutRec) {
-            // while this proc. is needed for open paths
-            // it's almost never needed for closed paths
-            val ae2 = outrec.frontEdge
-            outrec.frontEdge = outrec.backEdge
-            outrec.backEdge = ae2
-            outrec.pts = outrec.pts!!.next
-        }
-
-        private fun edgesAdjacentInAEL(inode: IntersectNode): Boolean {
-            return inode.edge1!!.nextInAEL === inode.edge2 || inode.edge1!!.prevInAEL === inode.edge2
-        }
-
-        private fun isValidAelOrder(resident: Active, newcomer: Active): Boolean {
-            if (newcomer.curX != resident.curX) {
-                return newcomer.curX > resident.curX
-            }
-
-            // get the turning direction a1.top, a2.bot, a2.top
-            val d = crossProduct(resident.top!!, newcomer.bot!!, newcomer.top!!)
-            if (d != 0.0) {
-                return d < 0
-            }
-
-            // edges must be collinear to get here
-
-            // for starting open paths, place them according to
-            // the direction they're about to turn
-            if (!isMaxima(resident) && resident.top!!.y > newcomer.top!!.y) {
-                return crossProduct(newcomer.bot!!, resident.top!!, nextVertex(resident)!!.pt) <= 0
-            }
-            if (!isMaxima(newcomer) && newcomer.top!!.y > resident.top!!.y) {
-                return crossProduct(newcomer.bot!!, newcomer.top!!, nextVertex(newcomer)!!.pt) >= 0
-            }
-            val y = newcomer.bot!!.y
-            val newcomerIsLeft = newcomer.isLeftBound
-            if (resident.bot!!.y != y || resident.localMin.vertex!!.pt.y != y) {
-                return newcomer.isLeftBound
-            }
-            // resident must also have just been inserted
-            if (resident.isLeftBound != newcomerIsLeft) {
-                return newcomerIsLeft
-            }
-            return if (crossProduct(
-                    prevPrevVertex(resident)!!.pt,
-                    resident.bot!!,
-                    resident.top!!
-                ) == 0.0
+        var startOp = pts
+        var op = startOp
+        while (true) {
+            // NB if preserveCollinear == true, then only remove 180 deg. spikes
+            if (isCollinear(op.prev.pt, op.pt, op.next.pt) &&
+                (
+                    op.pt == op.prev.pt ||
+                        op.pt == op.next.pt ||
+                        !preserveCollinear ||
+                        dotProduct(op.prev.pt, op.pt, op.next.pt) < 0
+                    )
             ) {
-                true
-            } else {
-                crossProduct(
-                    prevPrevVertex(resident)!!.pt,
-                    newcomer.bot!!,
-                    prevPrevVertex(newcomer)!!.pt
-                ) > 0 == newcomerIsLeft
-            }
-            // compare turning direction of the alternate bound
-        }
-
-        private fun joinOutrecPaths(ae1: Active, ae2: Active) {
-            // join ae2 outrec path onto ae1 outrec path and then delete ae2 outrec path
-            // pointers. (NB Only very rarely do the joining ends share the same coords.)
-            val p1Start = ae1.outrec!!.pts
-            val p2Start = ae2.outrec!!.pts
-            val p1End = p1Start!!.next
-            val p2End = p2Start!!.next
-            if (isFront(ae1)) {
-                p2End.prev = p1Start
-                p1Start.next = p2End
-                p2Start.next = p1End
-                p1End.prev = p2Start
-                ae1.outrec!!.pts = p2Start
-                // nb: if IsOpen(e1) then e1 & e2 must be a 'maximaPair'
-                ae1.outrec!!.frontEdge = ae2.outrec!!.frontEdge
-                if (ae1.outrec!!.frontEdge != null) {
-                    ae1.outrec!!.frontEdge!!.outrec = ae1.outrec
+                if (op === outrec.pts) outrec.pts = op.prev
+                op = op.unlink()
+                if (op.next === op || op.next === op.prev) {
+                    outrec.dispose()
+                    return
                 }
+                startOp = op
+                continue
+            }
+            op = op.next
+            if (op === startOp) break
+        }
+        fixSelfIntersects(outrec)
+
+        // a very small triangle, whether cleaning or splitting left it, stays only where the input shows it's a region. It
+        // waits at the end of the list for a twist around it to be judged, and then lies inside it if it stays.
+        val cleaned = outrec.pts
+        if (isJudged || cleaned == null || !cleaned.isVerySmallTriangle()) return
+        val loop = twistLoop(outrec)
+        if (loop.isRegion(minimaList, outrecList, true)) return
+        val twist = loop.waitsFor
+        outrec.dispose()
+        if (twist != null) {
+            val later = newOutRec()
+            later.owner = twist
+            later.isPending = true
+            later.pts = cleaned
+            relabel(later)
+        }
+    }
+
+    private fun twistLoop(outrec: OutRec) = TwistLoop(outrec, usingPolytree, clipType, fillRule)
+
+    private fun fixSelfIntersects(outrec: OutRec) {
+        var op = outrec.pts!!
+        if (op.prev === op.next.next) return // because triangles can't self-intersect
+        while (true) {
+            if (segsIntersect(op.prev.pt, op.pt, op.next.pt, op.next.next.pt)) {
+                if (op === outrec.pts || op.next === outrec.pts) outrec.pts = outrec.pts!!.prev
+                doSplitOp(outrec, op)
+                op = outrec.pts ?: break
+                if (op.prev === op.next.next) break // again, because triangles can't self-intersect
+                continue
+            }
+            op = op.next
+            if (op === outrec.pts) break
+        }
+    }
+
+    /** Splits off the loop at splitOp, where splitOp.prev -> splitOp and splitOp.next -> splitOp.next.next intersect. */
+    private fun doSplitOp(outrec: OutRec, splitOp: OutPt) {
+        val prevOp = splitOp.prev
+        val splitNext = splitOp.next
+        val nextNextOp = splitNext.next
+        outrec.pts = prevOp
+        val ip = getLineIntersectPt(prevOp.pt, splitOp.pt, splitNext.pt, nextNextOp.pt) ?: Point64()
+
+        val area1 = prevOp.area()
+        val absArea1 = abs(area1)
+        if (absArea1 < 2) {
+            outrec.dispose()
+            return
+        }
+        val area2 = areaTriangle(ip, splitOp.pt, splitNext.pt)
+        val absArea2 = abs(area2)
+
+        // de-link splitOp and splitOp.next from the path while inserting the intersection point
+        if (ip == prevOp.pt || ip == nextNextOp.pt) {
+            nextNextOp.prev = prevOp
+            prevOp.next = nextNextOp
+        } else {
+            val newOp = OutPt(ip, prevOp.outrec)
+            newOp.prev = prevOp
+            newOp.next = nextNextOp
+            nextNextOp.prev = newOp
+            prevOp.next = newOp
+        }
+        if (absArea2 < 1) return
+
+        // area1 is the path's area *before* splitting, whereas area2 is the area of the triangle containing splitOp &
+        // splitOp.next. So the only way for these areas to have the same sign is if the split triangle is larger than the
+        // path containing prevOp or if there's more than one self-intersection. A smaller loop of the opposite sign is a
+        // twist. It becomes a candidate hole (or island) of the ring, which cleanCollinear discards unless the input shows
+        // it is a real region.
+        val isTwist = absArea2 <= absArea1 && (area2 > 0) != (area1 > 0)
+        val newOutrec = newOutRec()
+        newOutrec.owner = if (isTwist) outrec else outrec.owner
+        newOutrec.isTwist = isTwist
+        newOutrec.isPending = isTwist
+        splitOp.outrec = newOutrec
+        splitNext.outrec = newOutrec
+        val newOp = OutPt(ip, newOutrec)
+        newOp.prev = splitNext
+        newOp.next = splitOp
+        newOutrec.pts = newOp
+        splitOp.prev = newOp
+        splitNext.next = newOp
+
+        if (usingPolytree && !isTwist) {
+            if (path2ContainsPath1(prevOp, newOp)) newOutrec.addSplit(outrec) else outrec.addSplit(newOutrec)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Solutions
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** @param dropSmallOpen whether to drop open paths of three points that lie very close, as ClipperD does */
+    internal fun buildPaths(solutionClosed: Paths64, solutionOpen: Paths64, dropSmallOpen: Boolean = false) {
+        // nb: cleanCollinear can add to outrecList
+        var i = 0
+        while (i < outrecList.size) {
+            val outrec = outrecList[i++]
+            if (outrec.pts == null) continue
+            if (outrec.isOpen) {
+                buildOpenPath(outrec, solutionOpen, dropSmallOpen)
+                continue
+            }
+            cleanCollinear(outrec)
+            // closed paths should always return a Positive orientation except when reverseSolution == true
+            val path = Path64()
+            if (buildPath(outrec.pts, reverseSolution, false, path)) solutionClosed.add(path)
+        }
+    }
+
+    internal fun buildTree(polytree: PolyPathBase, solutionOpen: Paths64, dropSmallOpen: Boolean = false) {
+        val nesting = TreeNesting(polytree, minimaList, pipIndexThreshold, ::checkBounds)
+        // nb: checkBounds can add to outrecList
+        var i = 0
+        while (i < outrecList.size) {
+            val outrec = outrecList[i++]
+            if (outrec.pts == null) continue
+            if (outrec.isOpen) {
+                buildOpenPath(outrec, solutionOpen, dropSmallOpen)
+            } else if (checkBounds(outrec)) {
+                nesting.place(outrec)
+            }
+        }
+    }
+
+    private fun buildOpenPath(outrec: OutRec, solution: Paths64, dropSmall: Boolean) {
+        val path = Path64()
+        if (!buildPath(outrec.pts, reverseSolution, true, path)) return
+        if (!dropSmall || path.size != 3 || !outrec.pts!!.isVerySmallTriangle()) solution.add(path)
+    }
+
+    private fun checkBounds(outrec: OutRec): Boolean {
+        if (outrec.pts == null) return false
+        if (!outrec.bounds.isEmpty()) return true
+        cleanCollinear(outrec)
+        if (!buildPath(outrec.pts, reverseSolution, false, outrec.path)) return false
+        outrec.bounds = Clipper.getBounds(outrec.path)
+        return true
+    }
+
+    private companion object {
+        fun getPrevHotEdge(e: Active): Active? {
+            var prev = e.prevInAEL
+            while (prev != null && (prev.isOpen || !prev.isHot)) prev = prev.prevInAEL
+            return prev
+        }
+
+        fun getMaximaPair(e: Active): Active? {
+            var e2 = e.nextInAEL
+            while (e2 != null && e2.vertexTop !== e.vertexTop) e2 = e2.nextInAEL
+            return e2
+        }
+
+        fun getLastOp(hotEdge: Active): OutPt {
+            val pts = hotEdge.outrec!!.pts!!
+            return if (hotEdge.isFront) pts else pts.next
+        }
+
+        /** The vertex at the end of the consecutive horizontals, or null if it isn't a maxima. */
+        fun getCurrYMaximaVertex(e: Active): Vertex? {
+            var result = e.vertexTop
+            if (e.windDx > 0) {
+                while (result.next.pt.y == result.pt.y) result = result.next
             } else {
-                p1End.prev = p2Start
-                p2Start.next = p1End
-                p1Start.next = p2End
-                p2End.prev = p1Start
-                ae1.outrec!!.backEdge = ae2.outrec!!.backEdge
-                if (ae1.outrec!!.backEdge != null) {
-                    ae1.outrec!!.backEdge!!.outrec = ae1.outrec
-                }
+                while (result.prev.pt.y == result.pt.y) result = result.prev
             }
-
-            // after joining, the ae2.OutRec must contains no vertices ...
-            ae2.outrec!!.frontEdge = null
-            ae2.outrec!!.backEdge = null
-            ae2.outrec!!.pts = null
-            setOwner(ae2.outrec!!, ae1.outrec!!)
-            if (isOpenEnd(ae1)) {
-                ae2.outrec!!.pts = ae1.outrec!!.pts
-                ae1.outrec!!.pts = null
-            }
-
-            // and ae1 and ae2 are maxima and are about to be dropped from the Actives list.
-            ae1.outrec = null
-            ae2.outrec = null
+            return if (result.isMaxima) result else null
         }
 
-        private fun addOutPt(ae: Active, pt: Point64): OutPt {
-            // Outrec.OutPts: a circular doubly-linked-list of POutPt where ...
-            // opFront[.Prev]* ~~~> opBack & opBack == opFront.Next
-            val outrec = ae.outrec
-            val toFront = isFront(ae)
-            val opFront = outrec!!.pts
-            val opBack = opFront!!.next
-            if (toFront && pt.opEquals(opFront.pt)) {
-                return opFront
-            } else if (!toFront && pt.opEquals(opBack.pt)) {
-                return opBack
+        fun getCurrYMaximaVertexOpen(e: Active): Vertex? {
+            var result = e.vertexTop
+            val end = VertexFlags.OPEN_END or VertexFlags.LOCAL_MAX
+            if (e.windDx > 0) {
+                while (result.next.pt.y == result.pt.y && result.flags and end == 0) result = result.next
+            } else {
+                while (result.prev.pt.y == result.pt.y && result.flags and end == 0) result = result.prev
             }
-            val newOp = OutPt(pt, outrec)
-            opBack.prev = newOp
-            newOp.prev = opFront
-            newOp.next = opBack
-            opFront.next = newOp
-            if (toFront) {
-                outrec.pts = newOp
-            }
-            return newOp
+            return if (result.isMaxima) result else null
         }
 
-        private fun findEdgeWithMatchingLocMin(e: Active): Active? {
+        fun findEdgeWithMatchingLocMin(e: Active): Active? {
             var result = e.nextInAEL
             while (result != null) {
-                if (result.localMin.opEquals(e.localMin)) {
-                    return result
-                }
-                result = if (!isHorizontal(result) && e.bot!!.opNotEquals(result.bot!!)) {
-                    null
-                } else {
-                    result.nextInAEL
-                }
+                if (result.localMin === e.localMin) return result
+                result = if (!result.isHorizontal && e.bot != result.bot) null else result.nextInAEL
             }
             result = e.prevInAEL
             while (result != null) {
-                if (result.localMin.opEquals(e.localMin)) {
-                    return result
-                }
-                if (!isHorizontal(result) && e.bot!!.opNotEquals(result.bot!!)) {
-                    return null
-                }
-                result = result.prevInAEL
+                if (result.localMin === e.localMin) return result
+                result = if (!result.isHorizontal && e.bot != result.bot) null else result.prevInAEL
             }
-            return result
-        }
-
-        private fun insert1Before2InSEL(ae1: Active, ae2: Active) {
-            ae1.prevInSEL = ae2.prevInSEL
-            if (ae1.prevInSEL != null) {
-                ae1.prevInSEL!!.nextInSEL = ae1
-            }
-            ae1.nextInSEL = ae2
-            ae2.prevInSEL = ae1
-        }
-
-        private fun resetHorzDirection(
-            horz: Active,
-            vertexMax: Vertex?,
-            leftX: OutObject<Long>,
-            rightX: OutObject<Long>
-        ): Boolean {
-            if (horz.bot!!.x == horz.top!!.x) {
-                // the horizontal edge is going nowhere ...
-                leftX.argValue = horz.curX
-                rightX.argValue = horz.curX
-                var ae = horz.nextInAEL
-                while (ae != null && ae.vertexTop !== vertexMax) {
-                    ae = ae.nextInAEL
-                }
-                return ae != null
-            }
-            if (horz.curX < horz.top!!.x) {
-                leftX.argValue = horz.curX
-                rightX.argValue = horz.top!!.x
-                return true
-            }
-            leftX.argValue = horz.top!!.x
-            rightX.argValue = horz.curX
-            return false // right to left
-        }
-
-        private fun horzIsSpike(horz: Active): Boolean {
-            val nextPt = nextVertex(horz)!!.pt
-            return horz.bot!!.x < horz.top!!.x != horz.top!!.x < nextPt.x
-        }
-
-        private fun isJoined(e: Active): Boolean {
-            return e.joinWith != JoinWith.None
-        }
-
-        private fun fixOutRecPts(outrec: OutRec) {
-            var op = outrec.pts
-            do {
-                op!!.outrec = outrec
-                op = op.next
-            } while (op !== outrec.pts)
-        }
-
-        private fun setHorzSegHeadingForward(hs: HorzSegment, opP: OutPt, opN: OutPt): Boolean {
-            if (opP.pt.x == opN.pt.x) {
-                return false
-            }
-            if (opP.pt.x < opN.pt.x) {
-                hs.leftOp = opP
-                hs.rightOp = opN
-                hs.leftToRight = true
-            } else {
-                hs.leftOp = opN
-                hs.rightOp = opP
-                hs.leftToRight = false
-            }
-            return true
-        }
-
-        private fun updateHorzSegment(hs: HorzSegment): Boolean {
-            val op = hs.leftOp
-            val outrec = getRealOutRec(op!!.outrec)
-            val outrecHasEdges = outrec!!.frontEdge != null
-            val curr_y = op.pt.y
-            var opP = op
-            var opN = op
-            if (outrecHasEdges) {
-                val opA = outrec.pts
-                val opZ = opA!!.next
-                while (opP !== opZ && opP!!.prev!!.pt.y == curr_y) {
-                    opP = opP.prev
-                }
-                while (opN !== opA && opN!!.next.pt.y == curr_y) {
-                    opN = opN.next
-                }
-            } else {
-                while (opP!!.prev !== opN && opP!!.prev!!.pt.y == curr_y) {
-                    opP = opP.prev
-                }
-                while (opN!!.next !== opP && opN!!.next.pt.y == curr_y) {
-                    opN = opN.next
-                }
-            }
-            val result = setHorzSegHeadingForward(hs, opP!!, opN!!) && hs.leftOp!!.horz == null
-            if (result) {
-                hs.leftOp!!.horz = hs
-            } else {
-                hs.rightOp = null // (for sorting)
-            }
-            return result
-        }
-
-        private fun duplicateOp(op: OutPt, insertAfter: Boolean): OutPt {
-            val result = OutPt(op.pt, op.outrec)
-            if (insertAfter) {
-                result.next = op.next
-                result.next.prev = result
-                result.prev = op
-                op.next = result
-            } else {
-                result.prev = op.prev
-                result.prev!!.next = result
-                result.next = op
-                op.prev = result
-            }
-            return result
-        }
-
-        private fun getBounds(op: OutPt): Rect64 {
-            val result = Rect64(op.pt.x, op.pt.y, op.pt.x, op.pt.y)
-            var op2 = op.next
-            while (op2 !== op) {
-                if (op2.pt.x < result.left) {
-                    result.left = op2.pt.x
-                } else if (op2.pt.x > result.right) {
-                    result.right = op2.pt.x
-                }
-                if (op2.pt.y < result.top) {
-                    result.top = op2.pt.y
-                } else if (op2.pt.y > result.bottom) {
-                    result.bottom = op2.pt.y
-                }
-                op2 = op2.next
-            }
-            return result
-        }
-
-        private fun pointInOpPolygon(pt: Point64, op: OutPt): PointInPolygonResult {
-            var op = op
-            if (op === op.next || op.prev === op.next) {
-                return PointInPolygonResult.IsOutside
-            }
-            var op2 = op
-            do {
-                if (op.pt.y != pt.y) {
-                    break
-                }
-                op = op.next
-            } while (op !== op2)
-            if (op.pt.y == pt.y) { // not a proper polygon
-                return PointInPolygonResult.IsOutside
-            }
-
-            // must be above or below to get here
-            var isAbove = op.pt.y < pt.y
-            val startingAbove = isAbove
-            var v = 0
-            op2 = op.next
-            while (op2 !== op) {
-                if (isAbove) {
-                    while (op2 !== op && op2.pt.y < pt.y) {
-                        op2 = op2.next
-                    }
-                } else {
-                    while (op2 !== op && op2.pt.y > pt.y) {
-                        op2 = op2.next
-                    }
-                }
-                if (op2 === op) {
-                    break
-                }
-
-                // must have touched or crossed the pt.y horizonal
-                // and this must happen an even number of times
-                if (op2.pt.y == pt.y) // touching the horizontal
-                    {
-                        if (op2.pt.x == pt.x ||
-                            op2.pt.y == op2.prev!!.pt.y &&
-                            pt.x < op2.prev!!.pt.x != pt.x < op2.pt.x
-                        ) {
-                            return PointInPolygonResult.IsOn
-                        }
-                        op2 = op2.next
-                        if (op2 === op) {
-                            break
-                        }
-                        continue
-                    }
-                if (op2.pt.x <= pt.x || op2.prev!!.pt.x <= pt.x) {
-                    if (op2.prev!!.pt.x < pt.x && op2.pt.x < pt.x) {
-                        v = 1 - v // toggle val
-                    } else {
-                        val d = crossProduct(op2.prev!!.pt, op2.pt, pt)
-                        if (d == 0.0) {
-                            return PointInPolygonResult.IsOn
-                        }
-                        if (d < 0 == isAbove) {
-                            v = 1 - v
-                        }
-                    }
-                }
-                isAbove = !isAbove
-                op2 = op2.next
-            }
-            if (isAbove != startingAbove) {
-                val d = crossProduct(op2.prev!!.pt, op2.pt, pt)
-                if (d == 0.0) {
-                    return PointInPolygonResult.IsOn
-                }
-                if (d < 0 == isAbove) {
-                    v = 1 - v
-                }
-            }
-            return if (v == 0) {
-                PointInPolygonResult.IsOutside
-            } else {
-                PointInPolygonResult.IsInside
-            }
-        }
-
-        private fun path1InsidePath2(op1: OutPt, op2: OutPt): Boolean {
-            // we need to make some accommodation for rounding errors
-            // so we won't jump if the first vertex is found outside
-            var outside_cnt = 0
-            var op = op1
-            do {
-                val result = pointInOpPolygon(op.pt, op2)
-                if (result === PointInPolygonResult.IsOutside) {
-                    ++outside_cnt
-                } else if (result === PointInPolygonResult.IsInside) {
-                    --outside_cnt
-                }
-                op = op.next
-            } while (op !== op1 && abs(outside_cnt) < 2)
-            if (abs(outside_cnt) > 1) {
-                return outside_cnt < 0
-            }
-            // since path1's location is still equivocal, check its midpoint
-            val mp = getBounds(op).midPoint()
-            return pointInOpPolygon(mp, op2) === PointInPolygonResult.IsInside
-        }
-
-        private fun ptsReallyClose(pt1: Point64, pt2: Point64): Boolean {
-            return abs(pt1.x - pt2.x) < 2 && abs(pt1.y - pt2.y) < 2
-        }
-
-        private fun isVerySmallTriangle(op: OutPt): Boolean {
-            return (
-                op.next.next === op.prev &&
-                    (
-                        ptsReallyClose(op.prev!!.pt, op.next.pt) ||
-                            ptsReallyClose(
-                                op.pt,
-                                op.next.pt
-                            ) ||
-                            ptsReallyClose(op.pt, op.prev!!.pt)
-                        )
-                )
-        }
-
-        private fun isValidClosedPath(op: OutPt?): Boolean {
-            return op != null && op.next !== op && (op.next !== op.prev || !isVerySmallTriangle(op))
-        }
-
-        private fun disposeOutPt(op: OutPt): OutPt? {
-            val result: OutPt? = if (op.next === op) null else op.next
-            op.prev!!.next = op.next
-            op.next.prev = op.prev
-            // op == null;
-            return result
-        }
-
-        fun buildPath(op: OutPt?, reverse: Boolean, isOpen: Boolean, path: Path64): Boolean {
-            var op = op
-            if (op == null || op.next === op || !isOpen && op.next === op.prev) {
-                return false
-            }
-            path.clear()
-            var lastPt: Point64
-            var op2: OutPt?
-            if (reverse) {
-                lastPt = op.pt
-                op2 = op.prev
-            } else {
-                op = op.next
-                lastPt = op.pt
-                op2 = op.next
-            }
-            path.add(lastPt)
-            while (op2 !== op) {
-                if (op2!!.pt.opNotEquals(lastPt)) {
-                    lastPt = op2.pt
-                    path.add(lastPt)
-                }
-                op2 = if (reverse) {
-                    op2.prev
-                } else {
-                    op2.next
-                }
-            }
-            return !(path.size == 3 && isVerySmallTriangle(op2))
-        }
-
-        fun getBounds(path: Path64): Rect64 {
-            if (path.isEmpty()) {
-                return Rect64()
-            }
-            val result = Clipper.InvalidRect64.clone()
-            for (pt in path) {
-                if (pt.x < result.left) {
-                    result.left = pt.x
-                }
-                if (pt.x > result.right) {
-                    result.right = pt.x
-                }
-                if (pt.y < result.top) {
-                    result.top = pt.y
-                }
-                if (pt.y > result.bottom) {
-                    result.bottom = pt.y
-                }
-            }
-            return result
+            return null
         }
     }
 }

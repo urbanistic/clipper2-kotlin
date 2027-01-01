@@ -19,7 +19,7 @@ class PolygonTest {
     /** The stored counts and areas are approximate; [clipper2.ReferenceTest] compares the exact results. */
 
     @Test
-    fun multiplePolygons() = failsUntilStep(4) {
+    fun multiplePolygons() {
         for (test in ClipperFileIO.loadTestCases("Polygons.txt")) {
             val message = "in test ${test.testNum}"
             val clipper = clipperOf(test)
@@ -129,7 +129,7 @@ class PolygonTest {
     }
 
     @Test
-    fun xorDivergingSharedEdges() = failsUntilStep(4) {
+    fun xorDivergingSharedEdges() {
         // PolyClipping/Clipper2#13
         // the paths share edges that diverge at 33889,18931 by less than half a unit
         // for several scanbeams
@@ -229,7 +229,7 @@ class PolygonTest {
     }
 
     @Test
-    fun unionKeepsHoleBetweenTouchingContours() = failsUntilStep(4) {
+    fun unionKeepsHoleBetweenTouchingContours() {
         // #17
         // the subject's vertex at 8467159,-916142 lies 0.35 units right of the clip's
         // edge, so the output ring passed through it from both sides and crossed itself
@@ -256,7 +256,7 @@ class PolygonTest {
     }
 
     @Test
-    fun differenceKeepsCornerWhereRingsJoin() = failsUntilStep(4) {
+    fun differenceKeepsCornerWhereRingsJoin() {
         // the edges into 10,6 bound one filled region but belonged to different output
         // rings when they were joined near 14,8, so the ring ran straight from 68,35 to
         // 239,97 and dropped the 634.5 square units between them
@@ -272,7 +272,7 @@ class PolygonTest {
     }
 
     @Test
-    fun unionKeepsHoleAroundIsland() = failsUntilStep(4) {
+    fun unionKeepsHoleAroundIsland() {
         // the notch of TestUnionKeepsHoleBetweenTouchingContours is again a twisted
         // loop, now with an island inside it, which used to stop the input from proving
         // the notch a hole
@@ -293,7 +293,7 @@ class PolygonTest {
     }
 
     @Test
-    fun unionKeepsThinLobe() = failsUntilStep(4) {
+    fun unionKeepsThinLobe() {
         // the crossing rounds onto a vertex beside it, leaving one lobe a triangle
         // about 140 long and 1.4 wide that two close vertices made look like an
         // artefact

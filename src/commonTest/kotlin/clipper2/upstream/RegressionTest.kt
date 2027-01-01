@@ -36,7 +36,7 @@ class RegressionTest {
     }
 
     @Test
-    fun editingSolutionLeavesInputAndClipperIntact() = failsUntilStep(4) {
+    fun editingSolutionLeavesInputAndClipperIntact() {
         val subject = Paths64.of(square(0, 100))
         val clip = Paths64.of(square(50, 150))
         val clipper = Clipper64()
@@ -55,7 +55,7 @@ class RegressionTest {
     }
 
     @Test
-    fun editingInputLeavesClipperIntact() = failsUntilStep(4) {
+    fun editingInputLeavesClipperIntact() {
         val subject = Paths64.of(square(0, 100))
         val clipper = Clipper64()
         clipper.addSubjects(subject)
@@ -76,7 +76,7 @@ class RegressionTest {
     }
 
     @Test
-    fun clipperGetBoundsWithUnlinkedVertices() = failsUntilStep(4) {
+    fun clipperGetBoundsWithUnlinkedVertices() {
         val clipper = Clipper64()
         clipper.addSubject(Clipper.makePath(longArrayOf(0, 0, 10, 0, 10, 20, 0, 0))) // explicitly closed
         clipper.addSubject(Clipper.makePath(longArrayOf(-5, 5)))
@@ -84,7 +84,7 @@ class RegressionTest {
     }
 
     @Test
-    fun clipperGetBoundsWithFlatOpenPaths() = failsUntilStep(4) {
+    fun clipperGetBoundsWithFlatOpenPaths() {
         val clipper = Clipper64()
         assertEquals(Rect64().asPath(), clipper.getBounds().asPath()) // nothing loaded
         clipper.addOpenSubject(Clipper.makePath(longArrayOf(10, 20, 100, 20)))
@@ -96,7 +96,7 @@ class RegressionTest {
     }
 
     @Test
-    fun clipperGetBoundsWithReuseableData() = failsUntilStep(4) {
+    fun clipperGetBoundsWithReuseableData() {
         val data = ReuseableDataContainer64()
         data.addPaths(Paths64.of(square(10, 90)), PathType.Subject, false)
         val clipper = Clipper64()
@@ -108,14 +108,14 @@ class RegressionTest {
     }
 
     @Test
-    fun clipperDRejectsOutOfRangeInput() = failsUntilStep(4) {
+    fun clipperDRejectsOutOfRangeInput() {
         val big = Clipper.makePath(doubleArrayOf(-1e18, -1e18, 1e18, -1e18, 1e18, 1e18))
         val clipper = ClipperD(2)
         assertFailsWith<IllegalArgumentException> { clipper.addSubject(big) }
         assertFailsWith<IllegalArgumentException> { clipper.addSubjects(PathsD.of(big)) }
 
-        // the largest that fits is still accepted
-        clipper.addSubject(Clipper.makePath(doubleArrayOf(0.0, 0.0, 2.3e16, 0.0, 2.3e16, 2.3e16)))
+        // the largest that fits is still accepted, see ClipperD.scaleFor
+        clipper.addSubject(Clipper.makePath(doubleArrayOf(0.0, 0.0, 1.8e16, 0.0, 1.8e16, 1.8e16)))
         assertTrue(clipper.execute(ClipType.Union, FillRule.NonZero, PathsD()))
     }
 

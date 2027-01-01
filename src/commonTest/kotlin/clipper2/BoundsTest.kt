@@ -8,7 +8,6 @@ import clipper2.core.PathsD
 import clipper2.core.Point64
 import clipper2.core.PointD
 import clipper2.engine.Clipper64
-import clipper2.engine.ClipperBase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
@@ -45,10 +44,6 @@ class BoundsTest {
 
     @Test
     fun boundsOfTheEngineAreIndependent() {
-        ClipperBase.getBounds(large)
-        val inner = ClipperBase.getBounds(small)
-        assertEquals(sides(1L, 2L, 3L, 4L), sides(inner.left, inner.top, inner.right, inner.bottom))
-
         val clipper = Clipper64()
         clipper.addSubject(Path64.of(Point64(1, 2), Point64(5, 2), Point64(5, 9)))
         val loaded = clipper.getBounds()

@@ -29,7 +29,8 @@ In the maintainer's workspace, clones of the first two are in `../reference`.
 | Upstream | Here |
 |---|---|
 | `AddPaths`, `Execute` | `addPaths`, `execute`; our existing names win, such as `executeRectClip` |
-| `std::nearbyint`, `Math.rint` | `kotlin.math.round(x).toLong()` (ties to even). `roundToLong()` rounds ties up |
+| `std::nearbyint`, `Math.rint` | `InternalClipper.roundHalfEven`. `roundToLong()` rounds ties up |
+| `std::round`, `std::llround` | `InternalClipper.roundHalfAway` |
 | `static_cast<int64_t>(d)` | `d.toLong()` (truncates; saturates instead of being undefined) |
 | `TreeSet`, `priority_queue` of y | `ScanlineQueue` |
 | `Math.multiplyHigh`, `__int128` | own exact code in `InternalClipper`; Kotlin common has none |
@@ -39,3 +40,6 @@ In the maintainer's workspace, clones of the first two are in `../reference`.
 | `DoError`, error codes | look at what the public function did before; don't swallow errors silently |
 
 Use `Double` only where C++ does, and in the same order of operations. Otherwise results differ by a unit.
+
+The engine follows `clipper.engine.cpp` function by function, so find the function of the same name first. To run single C++
+cases, build the `build` stage of `tools/cpp-reference/Dockerfile` and link a small program against its `libClipper2.a`.

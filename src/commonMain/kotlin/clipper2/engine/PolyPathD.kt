@@ -1,6 +1,6 @@
 package clipper2.engine
 
-import Clipper.area
+import Clipper
 import Clipper.scalePathD
 import clipper2.core.JsClassExport
 import clipper2.core.Path64
@@ -28,19 +28,8 @@ open class PolyPathD internal constructor(parent: PolyPathBase? = null) : PolyPa
         return children[index] as PolyPathD
     }
 
-    fun area(): Double {
-        var result: Double = if (polygon == null) {
-            0.0
-        } else {
-            area(polygon!!)
-        }
-
-        for (polyPathBase in children) {
-            val child = polyPathBase as PolyPathD
-            result += child.area()
-        }
-        return result
-    }
+    /** The area of this polygon and all polygons inside it. Holes count negative. */
+    fun area(): Double = sumAreas { node -> (node as PolyPathD).polygon?.let { Clipper.area(it) } ?: 0.0 }
 
     private fun setPolygon(value: PathD) {
         polygon = value

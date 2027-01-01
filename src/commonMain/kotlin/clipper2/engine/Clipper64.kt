@@ -42,14 +42,7 @@ class Clipper64 : ClipperBase() {
     ): Boolean {
         solutionClosed.clear()
         solutionOpen.clear()
-        try {
-            executeInternal(clipType, fillRule)
-            buildPaths(solutionClosed, solutionOpen)
-        } catch (e: Exception) {
-            succeeded = false
-        }
-        clearSolutionOnly()
-        return succeeded
+        return execute(clipType, fillRule, false) { buildPaths(solutionClosed, solutionOpen) }
     }
 
     @JvmOverloads
@@ -57,14 +50,6 @@ class Clipper64 : ClipperBase() {
     fun execute(clipType: ClipType, fillRule: FillRule, polytree: PolyTree64, openPaths: Paths64 = Paths64()): Boolean {
         polytree.clear()
         openPaths.clear()
-        usingPolytree = true
-        try {
-            executeInternal(clipType, fillRule)
-            buildTree(polytree, openPaths)
-        } catch (e: Exception) {
-            succeeded = false
-        }
-        clearSolutionOnly()
-        return succeeded
+        return execute(clipType, fillRule, true) { buildTree(polytree, openPaths) }
     }
 }

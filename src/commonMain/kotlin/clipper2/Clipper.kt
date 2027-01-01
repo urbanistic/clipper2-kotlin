@@ -772,45 +772,25 @@ object Clipper {
         return result
     }
 
-    private fun addPolyNodeToPaths(polyPath: PolyPath64, paths: Paths64) {
-        if (!polyPath.polygon.isNullOrEmpty()) {
-            paths.add(polyPath.polygon!!)
-        }
-
-        val iterator = polyPath.iterator()
-        while (iterator.hasNext()) {
-            addPolyNodeToPaths(iterator.next() as PolyPath64, paths)
-        }
-    }
-
     fun polyTreeToPaths64(polyTree: PolyTree64): Paths64 {
         val result = Paths64()
-
-        val iterator = polyTree.iterator()
-        while (iterator.hasNext()) {
-            addPolyNodeToPaths(iterator.next() as PolyPath64, result)
+        polyTree.forEachNode { node ->
+            val polygon = (node as PolyPath64).polygon
+            if (!polygon.isNullOrEmpty()) result.add(polygon)
         }
-
         return result
     }
 
     fun addPolyNodeToPathsD(polyPath: PolyPathD, paths: PathsD) {
-        if (!polyPath.polygon.isNullOrEmpty()) {
-            paths.add(polyPath.polygon!!)
-        }
-
-        val iterator = polyPath.iterator()
-        while (iterator.hasNext()) {
-            addPolyNodeToPathsD(iterator.next() as PolyPathD, paths)
+        polyPath.forEachNode { node ->
+            val polygon = (node as PolyPathD).polygon
+            if (!polygon.isNullOrEmpty()) paths.add(polygon)
         }
     }
 
     fun polyTreeToPathsD(polyTree: PolyTreeD): PathsD {
         val result = PathsD()
-        for (polyPathBase in polyTree) {
-            val p: PolyPathD = polyPathBase as PolyPathD
-            addPolyNodeToPathsD(p, result)
-        }
+        addPolyNodeToPathsD(polyTree, result)
         return result
     }
 
@@ -826,11 +806,12 @@ object Clipper {
         }
     }
 
+    // the differences are taken as Long, since a Double can't hold every large coordinate
     fun perpendicDistFromLineSqrd(pt: Point64, line1: Point64, line2: Point64): Double {
-        val a = pt.x.toDouble() - line1.x
-        val b = pt.y.toDouble() - line1.y
-        val c = line2.x.toDouble() - line1.x
-        val d = line2.y.toDouble() - line1.y
+        val a = (pt.x - line1.x).toDouble()
+        val b = (pt.y - line1.y).toDouble()
+        val c = (line2.x - line1.x).toDouble()
+        val d = (line2.y - line1.y).toDouble()
         return if (c == 0.0 && d == 0.0) {
             0.0
         } else {
@@ -1190,10 +1171,10 @@ object Clipper {
         var len = path.size
         var i = 0
         if (!isOpen) {
-            while (i < len - 1 && InternalClipper.crossProduct(path[len - 1], path[i], path[i + 1]) == 0.0) {
+            while (i < len - 1 && InternalClipper.isCollinear(path[len - 1], path[i], path[i + 1])) {
                 i++
             }
-            while (i < len - 1 && InternalClipper.crossProduct(path[len - 2], path[len - 1], path[i]) == 0.0) {
+            while (i < len - 1 && InternalClipper.isCollinear(path[len - 2], path[len - 1], path[i])) {
                 len--
             }
         }
@@ -1209,7 +1190,7 @@ object Clipper {
         result.add(last)
         i++
         while (i < len - 1) {
-            if (InternalClipper.crossProduct(last, path[i], path[i + 1]) == 0.0) {
+            if (InternalClipper.isCollinear(last, path[i], path[i + 1])) {
                 i++
                 continue
             }
@@ -1219,11 +1200,11 @@ object Clipper {
         }
         if (isOpen) {
             result.add(path[len - 1])
-        } else if (InternalClipper.crossProduct(last, path[len - 1], result[0]) != 0.0) {
+        } else if (!InternalClipper.isCollinear(last, path[len - 1], result[0])) {
             result.add(path[len - 1])
         } else {
             while (result.size > 2 &&
-                InternalClipper.crossProduct(result[result.size - 1], result[result.size - 2], result[0]) == 0.0
+                InternalClipper.isCollinear(result[result.size - 1], result[result.size - 2], result[0])
             ) {
                 result.removeAt(result.size - 1)
             }
