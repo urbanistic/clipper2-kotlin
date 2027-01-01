@@ -30,7 +30,28 @@ Results are in `build/test-results/<task>/*.xml`. Test names are quiet on JS and
 
 ## Test data
 
-`TestData.kt` holds the upstream test files as strings, because common tests can't read resources on every target.
+Common tests can't read resources on every target, so the build turns every file in `src/commonTest/resources` into a
+string: `testText("Lines.txt")`. The `*.txt` files there are upstream's own.
+
+`resources/reference` holds results computed by C++. `ReferenceTest` compares all cases with them. To regenerate the
+data, for example for a newer upstream commit, with Docker running:
+
+```
+docker build -o src/commonTest/resources/reference tools/cpp-reference
+```
+
+This also runs the tests of upstream. `tools/cpp-reference/generate.cpp` defines the cases. New cases go at the end of
+a file, because `known-differences.txt` counts them.
+
+## Known differences
+
+Until the port is complete, tests record what is still wrong. They fail for a new difference and also when an old one
+is gone, so that the records never become stale.
+
+- **`ReferenceTest` fails**: first check that the new differences are intended. Then run
+  `python tools/update-known-differences.py` after a `jvmTest`, and review the diff. Cases should only disappear.
+- **"This passes now, so remove failsUntilStep(n)"**: do that. For a test that is still wrapped, the reason for the
+  failure is printed in the test report. Read it: an exception can hide a mistake in the test.
 
 ## Measuring speed
 

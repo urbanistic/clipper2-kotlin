@@ -7,7 +7,7 @@ import clipper2.core.*
 object ClipperFileIO {
     fun loadTestCases(testFileName: String): List<TestCase> {
         // var lines: MutableList<String> = readStringResource(testFileName).toMutableList() // MutableList<String> = Files.readAllLines(Paths.get(String.format("src/test/resources/%s", testFileName)))
-        val str = testTextMap[testFileName] ?: return listOf()
+        val str = testText(testFileName)
         val lines = str.lines().toMutableList()
 
         lines.add("")

@@ -17,8 +17,8 @@ In the maintainer's workspace, clones of the first two are in `../reference`.
 ## Steps
 
 1. Read the C++ commit and its test: `git show <commit> -- CPP`.
-2. Port the test to `commonTest`. Run it and check that it fails for the reason the commit describes. If it already
-   passes, keep it and note that.
+2. Port the test to `src/commonTest/kotlin/clipper2/upstream`, or unwrap it there if it is in `failsUntilStep`. Run it
+   and check that it fails for the reason the commit describes. If it already passes, keep it and note that.
 3. Port the code. Compare the Java version with C++ line by line before you follow it.
 4. Run the tests on JVM and JS, then `./gradlew check`.
 5. Update `docs/porting-status.md`, name the upstream commit in the commit message, and correct this skill or

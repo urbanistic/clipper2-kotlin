@@ -21,6 +21,7 @@ which step is next and lists the known differences.
 - `clipper2/engine`: the sweep line. `ClipperBase` holds the algorithm, `Clipper64` and `ClipperD` are the entry points,
   `PolyTree*` the nested results.
 - `clipper2/offset`, `clipper2/rectClip`, `clipper2/Minkowski.kt`: the other operations.
+- `src/commonTest/kotlin/clipper2/upstream`: the tests of upstream. `ReferenceTest` compares with results from C++.
 - `tangible`: by-reference helpers left over from the Java conversion. Don't use them in new code.
 
 `ClipperD` scales doubles by 10^precision, runs the 64-bit engine and scales back.
