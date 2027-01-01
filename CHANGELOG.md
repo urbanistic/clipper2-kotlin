@@ -35,6 +35,11 @@ see the [readme](Readme.md#kotlinjs).
 - `PolyTreeD` has the scale of the input. It was too large by 10^(2 * precision) in each coordinate.
 - `PolyPathD[index]` throws `IllegalStateException` for a bad index, as `PolyPath64` does.
 - `Clipper.ellipse` with a `Point64` starts at the height of the centre. It used the x of the centre as y.
+- A `PolyTreeD` that you fill yourself keeps the points as they are, unless you set `scale`. They all became (0, 0).
+- `booleanOp` with a tree empties it when there is no subject. It used to keep the old content.
+- `Rect64` and `RectClipLines` can be used from JavaScript.
+- `stripDuplicates` and `stripNearDuplicates` of a closed path keep at least one point, and remove every point at the end
+  that equals the first.
 - The package `tangible` (`RefObject`, `OutObject`) is gone. It was left over from the Java conversion.
 - The `MutableList` extensions `addIfMissingAndSort`, `pollLast` and `swap` in `clipper2.engine` are no longer public.
 
@@ -50,8 +55,9 @@ see the [readme](Readme.md#kotlinjs).
 - `pointInPolygon` and `trimCollinear` are exact for huge coordinates.
 - A `Clipper64` or `ClipperD` can be reused for paths after a `PolyTree` result.
 - No longer public, as they were internals of the engine: the nested classes of `ClipperBase` and its protected
-  functions, its `usingPolytree` and the setter of `succeeded`, `ClipperBase.getBounds` and `buildPath`, `LocalMinima`,
-  `InternalClipper`, and the lists of `ReuseableDataContainer64`. Use `Clipper.getBounds` instead.
+  functions, its `usingPolytree` and the setter of `succeeded`, its companion functions `getBounds(path)` and `buildPath`,
+  `LocalMinima`, `InternalClipper`, and the lists of `ReuseableDataContainer64`. Use `Clipper.getBounds(path)` instead.
+  `ClipperBase` can't be subclassed any more, as its constructor is internal.
 
 ### Offset, rect clip and helpers
 

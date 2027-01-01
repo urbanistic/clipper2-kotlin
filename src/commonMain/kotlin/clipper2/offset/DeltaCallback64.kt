@@ -1,11 +1,15 @@
 package clipper2.offset
 
+import clipper2.core.JsClassExport
 import clipper2.core.Path64
 import clipper2.core.PathD
 
 /**
  * Computes the delta for each vertex, for offsets that vary along a path. See [ClipperOffset.deltaCallback].
+ *
+ * In JavaScript, pass an object with a function `calculate`.
  */
+@JsClassExport
 fun interface DeltaCallback64 {
     /**
      * Returns the delta at the vertex [currentIndex] of [path].

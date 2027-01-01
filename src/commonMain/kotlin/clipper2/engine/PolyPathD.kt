@@ -11,7 +11,7 @@ open class PolyPathD internal constructor(parent: PolyPathBase? = null) : PolyPa
     var polygon: PathD? = null
         private set
 
-    var scale = 0.0
+    var scale = 1.0
 
     override fun addChild(p: Path64): PolyPathBase? {
         val newChild = PolyPathD(this)

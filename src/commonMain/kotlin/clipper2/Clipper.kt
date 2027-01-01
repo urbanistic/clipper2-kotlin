@@ -82,6 +82,7 @@ object Clipper {
 
     fun booleanOp(clipType: ClipType, subject: Paths64?, clip: Paths64?, polytree: PolyTree64, fillRule: FillRule) {
         if (subject == null) {
+            polytree.clear()
             return
         }
         val c = Clipper64()
@@ -116,6 +117,7 @@ object Clipper {
         precision: Int
     ) {
         if (subject == null) {
+            polytree.clear()
             return
         }
         val c = ClipperD(precision)
