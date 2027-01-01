@@ -4,11 +4,7 @@ import clipper2.core.Path64
 import clipper2.core.Paths64
 import kotlin.jvm.JvmOverloads
 
-internal class Group @JvmOverloads constructor(
-    paths: Paths64,
-    joinType: JoinType,
-    endType: EndType = EndType.Polygon
-) {
+internal class Group @JvmOverloads constructor(paths: Paths64, joinType: JoinType, endType: EndType = EndType.Polygon) {
     var inPaths: Paths64
     var outPath: Path64
     var outPaths: Paths64

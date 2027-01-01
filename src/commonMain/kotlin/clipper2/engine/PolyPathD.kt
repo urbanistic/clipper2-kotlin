@@ -2,9 +2,9 @@ package clipper2.engine
 
 import Clipper.area
 import Clipper.scalePathD
+import clipper2.core.JsClassExport
 import clipper2.core.Path64
 import clipper2.core.PathD
-import clipper2.core.JsClassExport
 
 @JsClassExport
 open class PolyPathD internal constructor(parent: PolyPathBase? = null) : PolyPathBase(parent) {

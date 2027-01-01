@@ -1,6 +1,5 @@
 package clipper2.core
 
-
 /**
  * Complex polygons are defined by one or more closed paths that set both outer
  * and inner polygon boundaries. But only portions of these paths (or

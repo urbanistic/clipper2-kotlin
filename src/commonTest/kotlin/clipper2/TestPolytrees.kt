@@ -240,7 +240,10 @@ class TestPolytrees {
                 "The polytree doesn't properly contain its children"
             )
         }
-        println("checktime per point: ${pointInPolygonTotalCheckTime / pointInPolygonNumChecks} = time($pointInPolygonTotalCheckTime)/point($pointInPolygonNumChecks)")
+        println(
+            "checktime per point: ${pointInPolygonTotalCheckTime / pointInPolygonNumChecks} = " +
+                "time($pointInPolygonTotalCheckTime)/point($pointInPolygonNumChecks)"
+        )
         println("checkPolytreeFullyContainsChildren in $time")
 
         for (pt in pointsOfInterestOutside) {

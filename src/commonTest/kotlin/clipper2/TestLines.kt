@@ -82,7 +82,10 @@ class TestLines {
             assertEquals(test.area.toDouble(), area2, test.area.toDouble() * 0.005)
         }
         if (test.count > 0 && abs(solution.size - test.count) > 0) {
-            assertTrue(abs(solution.size - test.count) < 2, "Vertex count incorrect. Difference=${solution.size - test.count}")
+            assertTrue(
+                abs(solution.size - test.count) < 2,
+                "Vertex count incorrect. Difference=${solution.size - test.count}"
+            )
         }
     }
 }

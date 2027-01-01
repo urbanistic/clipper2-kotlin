@@ -9,10 +9,10 @@ import clipper2.clipper32.core.Path32
 import clipper2.clipper32.core.Paths32
 import clipper2.clipper32.core.Point32
 import clipper2.clipper32.core.Rect32
+import clipper2.core.JsClassExport
 import clipper2.engine.PointInPolygonResult
 import tangible.OutObject
 import tangible.RefObject
-import clipper2.core.JsClassExport
 import kotlin.jvm.JvmStatic
 import kotlin.math.abs
 
@@ -39,7 +39,11 @@ open class RectClip32(rect: Rect32) {
     }
 
     enum class Location {
-        LEFT, TOP, RIGHT, BOTTOM, INSIDE
+        LEFT,
+        TOP,
+        RIGHT,
+        BOTTOM,
+        INSIDE
     }
 
     protected val rect: Rect32
@@ -278,23 +282,23 @@ open class RectClip32(rect: Rect32) {
             // we must be crossing the rect boundary to get here
             // //////////////////////////////////////////////////
             if (loc.argValue == Location.INSIDE) // path must be entering rect
-            {
-                if (firstCross == Location.INSIDE) {
-                    firstCross = crossingLoc.argValue!!
-                    startLocs.add(prev.argValue)
-                } else if (prev.argValue != crossingLoc.argValue) {
-                    val isClockw = isClockwise(
-                        prev.argValue,
-                        crossingLoc.argValue,
-                        prevPt,
-                        path[i.argValue!!],
-                        mp
-                    )
-                    do {
-                        addCorner(prev, isClockw)
-                    } while (prev.argValue != crossingLoc.argValue)
-                }
-            } else if (prev.argValue != Location.INSIDE) {
+                {
+                    if (firstCross == Location.INSIDE) {
+                        firstCross = crossingLoc.argValue!!
+                        startLocs.add(prev.argValue)
+                    } else if (prev.argValue != crossingLoc.argValue) {
+                        val isClockw = isClockwise(
+                            prev.argValue,
+                            crossingLoc.argValue,
+                            prevPt,
+                            path[i.argValue!!],
+                            mp
+                        )
+                        do {
+                            addCorner(prev, isClockw)
+                        } while (prev.argValue != crossingLoc.argValue)
+                    }
+                } else if (prev.argValue != Location.INSIDE) {
                 // passing right through rect. 'ip' here will be the second
                 // intersect pt but we'll also need the first intersect pt (ip2)
                 loc.argValue = prev.argValue
@@ -317,12 +321,12 @@ open class RectClip32(rect: Rect32) {
                     continue
                 }
             } else // path must be exiting rect
-            {
-                loc.argValue = crossingLoc.argValue
-                if (firstCross == Location.INSIDE) {
-                    firstCross = crossingLoc.argValue!!
+                {
+                    loc.argValue = crossingLoc.argValue
+                    if (firstCross == Location.INSIDE) {
+                        firstCross = crossingLoc.argValue!!
+                    }
                 }
-            }
             add(ip)
         } // while i <= highI
         // /////////////////////////////////////////////////
@@ -499,7 +503,10 @@ open class RectClip32(rect: Rect32) {
                 p2a = ccw[j]
             }
 
-            if (isHorz && !hasHorzOverlap(p1!!.pt, p1a!!.pt, p2!!.pt, p2a!!.pt) || !isHorz && !hasVertOverlap(
+            if (isHorz &&
+                !hasHorzOverlap(p1!!.pt, p1a!!.pt, p2!!.pt, p2a!!.pt) ||
+                !isHorz &&
+                !hasVertOverlap(
                     p1!!.pt,
                     p1a!!.pt,
                     p2!!.pt,
@@ -556,14 +563,14 @@ open class RectClip32(rect: Rect32) {
             var op2IsLarger: Boolean
 
             if (isHorz) // X
-            {
-                opIsLarger = op.pt.x > op.prev!!.pt.x
-                op2IsLarger = op2.pt.x > op2.prev!!.pt.x
-            } else // Y
-            {
-                opIsLarger = op.pt.y > op.prev!!.pt.y
-                op2IsLarger = op2.pt.y > op2.prev!!.pt.y
-            }
+                {
+                    opIsLarger = op.pt.x > op.prev!!.pt.x
+                    op2IsLarger = op2.pt.x > op2.prev!!.pt.x
+                } else // Y
+                {
+                    opIsLarger = op.pt.y > op.prev!!.pt.y
+                    op2IsLarger = op2.pt.y > op2.prev!!.pt.y
+                }
 
             if (op.next === op.prev || op.pt === op.prev!!.pt) {
                 if (op2IsLarger == cwIsTowardLarger) {
@@ -804,9 +811,9 @@ open class RectClip32(rect: Rect32) {
             ip: Point32?
         ): Boolean {
             /*
-		 * Gets the pt of intersection between rectPath and segment(p, p2) that's
-		 * closest to 'p'. When result == false, loc will remain unchanged.
-		 */
+             * Gets the pt of intersection between rectPath and segment(p, p2) that's
+             * closest to 'p'. When result == false, loc will remain unchanged.
+             */
             when (loc.argValue) {
                 Location.LEFT -> if (segsIntersect(
                         p,
@@ -817,7 +824,8 @@ open class RectClip32(rect: Rect32) {
                     )
                 ) {
                     getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
-                } else if (p.y < rectPath[0].y && segsIntersect(
+                } else if (p.y < rectPath[0].y &&
+                    segsIntersect(
                         p,
                         p2,
                         rectPath[0],
@@ -843,7 +851,8 @@ open class RectClip32(rect: Rect32) {
                     )
                 ) {
                     getIntersectPt(p, p2, rectPath[1], rectPath[2], ip!!)
-                } else if (p.y < rectPath[0].y && segsIntersect(
+                } else if (p.y < rectPath[0].y &&
+                    segsIntersect(
                         p,
                         p2,
                         rectPath[0],
@@ -869,7 +878,8 @@ open class RectClip32(rect: Rect32) {
                     )
                 ) {
                     getIntersectPt(p, p2, rectPath[0], rectPath[1], ip!!)
-                } else if (p.x < rectPath[0].x && segsIntersect(
+                } else if (p.x < rectPath[0].x &&
+                    segsIntersect(
                         p,
                         p2,
                         rectPath[0],
@@ -879,7 +889,8 @@ open class RectClip32(rect: Rect32) {
                 ) {
                     getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
                     loc.argValue = Location.LEFT
-                } else if (p.x > rectPath[1].x && segsIntersect(
+                } else if (p.x > rectPath[1].x &&
+                    segsIntersect(
                         p,
                         p2,
                         rectPath[1],
@@ -902,7 +913,8 @@ open class RectClip32(rect: Rect32) {
                     )
                 ) {
                     getIntersectPt(p, p2, rectPath[2], rectPath[3], ip!!)
-                } else if (p.x < rectPath[3].x && segsIntersect(
+                } else if (p.x < rectPath[3].x &&
+                    segsIntersect(
                         p,
                         p2,
                         rectPath[0],
@@ -912,7 +924,8 @@ open class RectClip32(rect: Rect32) {
                 ) {
                     getIntersectPt(p, p2, rectPath[0], rectPath[3], ip!!)
                     loc.argValue = Location.LEFT
-                } else if (p.x > rectPath[2].x && segsIntersect(
+                } else if (p.x > rectPath[2].x &&
+                    segsIntersect(
                         p,
                         p2,
                         rectPath[1],

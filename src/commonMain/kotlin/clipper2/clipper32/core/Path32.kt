@@ -2,8 +2,8 @@
 
 package clipper2.clipper32.core
 
-import clipper2.core.PathD
 import clipper2.core.JsClassExport
+import clipper2.core.PathD
 
 /**
  * This structure contains a sequence of Point32 vertices defining a single
