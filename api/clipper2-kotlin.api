@@ -667,13 +667,6 @@ public final class clipper2/engine/ClipperD : clipper2/engine/ClipperBase {
 	public static synthetic fun execute$default (Lclipper2/engine/ClipperD;Lclipper2/core/ClipType;Lclipper2/core/FillRule;Lclipper2/engine/PolyTreeD;Lclipper2/core/PathsD;ILjava/lang/Object;)Z
 }
 
-public final class clipper2/engine/ExtensionsKt {
-	public static final fun addIfMissingAndSort (Ljava/util/List;I)V
-	public static final fun addIfMissingAndSort (Ljava/util/List;J)V
-	public static final fun pollLast (Ljava/util/List;)Ljava/lang/Object;
-	public static final fun swap (Ljava/util/List;II)V
-}
-
 public final class clipper2/engine/LocalMinima {
 	public fun <init> ()V
 	public fun <init> (Lclipper2/engine/ClipperBase$Vertex;Lclipper2/core/PathType;)V

@@ -950,8 +950,3 @@ final object clipper2/Minkowski { // clipper2/Minkowski|null[0]
     final fun sum(clipper2.core/PathD, clipper2.core/PathD, kotlin/Boolean): clipper2.core/PathsD // clipper2/Minkowski.sum|sum(clipper2.core.PathD;clipper2.core.PathD;kotlin.Boolean){}[0]
     final fun sum(clipper2.core/PathD, clipper2.core/PathD, kotlin/Boolean, kotlin/Int): clipper2.core/PathsD // clipper2/Minkowski.sum|sum(clipper2.core.PathD;clipper2.core.PathD;kotlin.Boolean;kotlin.Int){}[0]
 }
-
-final fun (kotlin.collections/MutableList<kotlin/Int>).clipper2.engine/addIfMissingAndSort(kotlin/Int) // clipper2.engine/addIfMissingAndSort|addIfMissingAndSort@kotlin.collections.MutableList<kotlin.Int>(kotlin.Int){}[0]
-final fun (kotlin.collections/MutableList<kotlin/Long>).clipper2.engine/addIfMissingAndSort(kotlin/Long) // clipper2.engine/addIfMissingAndSort|addIfMissingAndSort@kotlin.collections.MutableList<kotlin.Long>(kotlin.Long){}[0]
-final fun <#A: kotlin/Any> (kotlin.collections/MutableList<#A>).clipper2.engine/pollLast(): #A // clipper2.engine/pollLast|pollLast@kotlin.collections.MutableList<0:0>(){0§<kotlin.Any>}[0]
-final fun <#A: kotlin/Any> (kotlin.collections/MutableList<#A>).clipper2.engine/swap(kotlin/Int, kotlin/Int) // clipper2.engine/swap|swap@kotlin.collections.MutableList<0:0>(kotlin.Int;kotlin.Int){0§<kotlin.Any>}[0]
