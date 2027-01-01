@@ -27,6 +27,7 @@ lists the decisions. `CHANGELOG.md` is for users: add every change that they can
 - `clipper2/rectClip`, `clipper2/Minkowski.kt`: the other operations.
 - `src/commonTest/kotlin/clipper2/upstream`: the tests of upstream, with the names of C++. `ReferenceTest` compares
   with results from C++. `loadTestCases` reads upstream's text files.
+- `src/jvmTest`, `src/jsTest`: what callers in Java and plain JavaScript see.
 
 `ClipperD` scales doubles by the next power of two above 10^precision (exact, as in C++), runs the 64-bit engine and
 scales back. The double versions of offset, rect clip, Minkowski and `trimCollinear` scale by 10^precision, also as in C++.

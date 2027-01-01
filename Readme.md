@@ -48,8 +48,9 @@ val both = Clipper.intersect(subject, clip, FillRule.NonZero)
 val larger = Clipper.inflatePaths(subject, 10.0, JoinType.Round, EndType.Polygon)
 ```
 
-`Path64` and `Paths64` have `Long` coordinates. `PathD` and `PathsD` have `Double` ones, which are rounded to a number of
-decimal places, 2 by default:
+`Path64` and `Paths64` have `Long` coordinates. `PathD` and `PathsD` have `Double` ones. They are rounded to a grid that is
+at least as fine as a number of decimal places, 2 by default. Boolean operations use a binary grid, so 0.29 can become
+0.2890625:
 
 ```kotlin
 val a = PathsD.of(Clipper.makePath(doubleArrayOf(0.0, 0.0, 10.5, 0.0, 10.5, 10.0, 0.0, 10.0)))

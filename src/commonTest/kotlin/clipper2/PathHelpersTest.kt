@@ -1,11 +1,16 @@
 package clipper2
 
 import Clipper
+import clipper2.core.ClipType
 import clipper2.core.FillRule
 import clipper2.core.InternalClipper
+import clipper2.core.PathD
 import clipper2.core.Paths64
 import clipper2.core.Point64
 import clipper2.core.PointD
+import clipper2.engine.PolyPathD
+import clipper2.engine.PolyTree64
+import clipper2.engine.PolyTreeD
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.random.Random
@@ -44,5 +49,23 @@ class PathHelpersTest {
         val rest = Clipper.difference(Paths64.of(triangle), Paths64.of(huge), FillRule.NonZero)
         assertTrue(Clipper.area(expected) != 0.0)
         assertEquals(abs(Clipper.area(triangle)), abs(Clipper.area(expected)) + abs(Clipper.area(rest)), 2000.0)
+    }
+
+    @Test
+    fun polyTreeDKeepsPointsWithoutAScale() {
+        val path = Clipper.makePath(intArrayOf(0, 0, 4, 0, 4, 4))
+        val child = PolyTreeD().addChild(path) as PolyPathD
+        assertEquals(PathD.ofPath64(path).toList(), child.polygon?.toList())
+    }
+
+    @Test
+    fun booleanOpWithoutSubjectEmptiesTheTree() {
+        val square = Clipper.makePath(intArrayOf(0, 0, 4, 0, 4, 4))
+        val tree = PolyTree64().apply { addChild(square) }
+        Clipper.booleanOp(ClipType.Union, null, null, tree, FillRule.NonZero)
+        assertEquals(0, tree.count)
+        val treeD = PolyTreeD().apply { addChild(square) }
+        Clipper.booleanOp(ClipType.Union, null, null, treeD, FillRule.NonZero)
+        assertEquals(0, treeD.count)
     }
 }

@@ -16,6 +16,7 @@ import clipper2.rectClip.Location.INSIDE
 import clipper2.rectClip.Location.LEFT
 import clipper2.rectClip.Location.RIGHT
 import clipper2.rectClip.Location.TOP
+import kotlin.jvm.JvmOverloads
 import kotlin.math.abs
 
 /**
@@ -53,6 +54,7 @@ open class RectClip(rect: Rect64) {
      *
      * @param convexOnly has no effect any more. It used to skip the cleaning up that only concave paths need.
      */
+    @JvmOverloads
     open fun execute(paths: Paths64, convexOnly: Boolean = false): Paths64 {
         val solution = Paths64()
         if (rect.isEmpty()) return solution

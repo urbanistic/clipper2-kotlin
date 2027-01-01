@@ -6,6 +6,7 @@ import kotlin.js.JsName
 import kotlin.math.max
 import kotlin.math.min
 
+@JsClassExport
 class Rect64(var left: Long, var top: Long, var right: Long, var bottom: Long) {
 
     init {

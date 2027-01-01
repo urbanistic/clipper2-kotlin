@@ -658,6 +658,7 @@ public final class clipper2/offset/JoinType : java/lang/Enum {
 
 public class clipper2/rectClip/RectClip {
 	public fun <init> (Lclipper2/core/Rect64;)V
+	public final fun execute (Lclipper2/core/Paths64;)Lclipper2/core/Paths64;
 	public fun execute (Lclipper2/core/Paths64;Z)Lclipper2/core/Paths64;
 	public static synthetic fun execute$default (Lclipper2/rectClip/RectClip;Lclipper2/core/Paths64;ZILjava/lang/Object;)Lclipper2/core/Paths64;
 }
