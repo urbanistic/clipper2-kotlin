@@ -37,11 +37,10 @@ class PathD : MutableList<PointD> by mutableListOf() {
             val path = PathD()
             path.addAll(elements)
             return path
-            // return mutableListOf<PointD>(*elements) as PathD
         }
 
         fun ofPath64(path: Path64): PathD {
-            val result = PathD() // path.size
+            val result = PathD()
             for (pt in path) {
                 result.add(PointD(pt))
             }

@@ -1,7 +1,7 @@
 package clipper2.upstream
 
 import Clipper
-import clipper2.ClipperFileIO
+import clipper2.TestCase
 import clipper2.core.ClipType
 import clipper2.core.FillRule
 import clipper2.core.Paths64
@@ -9,6 +9,7 @@ import clipper2.core.Point64
 import clipper2.engine.Clipper64
 import clipper2.engine.PointInPolygonResult
 import clipper2.engine.PolyTree64
+import clipper2.loadTestCases
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -17,15 +18,14 @@ import kotlin.test.assertTrue
 
 class PolygonTest {
     /** The stored counts and areas are approximate; [clipper2.ReferenceTest] compares the exact results. */
-
     @Test
     fun multiplePolygons() {
-        for (test in ClipperFileIO.loadTestCases("Polygons.txt")) {
-            val message = "in test ${test.testNum}"
+        for (test in loadTestCases("Polygons.txt")) {
+            val message = "in test ${test.number}"
             val clipper = clipperOf(test)
             val solution = Paths64()
             val solutionOpen = Paths64()
-            clipper.execute(test.clipType!!, test.fillRule!!, solution, solutionOpen)
+            clipper.execute(test.clipType, test.fillRule, solution, solutionOpen)
             val count = solution.size + solutionOpen.size
             val area = Clipper.area(solution).toLong()
 
@@ -36,17 +36,17 @@ class PolygonTest {
             assertEquals(area, tree.area().toLong(), message)
 
             if (test.count > 0) {
-                assertTrue(abs(test.count - count) <= countTolerance(test.testNum), "$message: count $count")
+                assertTrue(abs(test.count - count) <= countTolerance(test.number), "$message: count $count")
             }
             if (test.area > 0) {
-                assertTrue(abs(test.area - area) <= areaTolerance(test.testNum) * area, "$message: area $area")
+                assertTrue(abs(test.area - area) <= areaTolerance(test.number) * area, "$message: area $area")
             }
         }
     }
 
-    private fun clipperOf(test: ClipperFileIO.TestCase) = Clipper64().apply {
-        addSubjects(test.subj)
-        addOpenSubjects(test.subj_open)
+    private fun clipperOf(test: TestCase) = Clipper64().apply {
+        addSubjects(test.subject)
+        addOpenSubjects(test.subjectOpen)
         addClips(test.clip)
     }
 
@@ -206,21 +206,21 @@ class PolygonTest {
     fun reusedClipperMatchesFreshClipper() {
         // a clipper's working objects are released after each execute(), so executing
         // again on the same clipper must give the same results
-        for (test in ClipperFileIO.loadTestCases("Polygons.txt").subList(0, 100)) {
+        for (test in loadTestCases("Polygons.txt").subList(0, 100)) {
             val reused = clipperOf(test)
             for (clipType in listOf(ClipType.Intersection, ClipType.Union, ClipType.Difference, ClipType.Xor)) {
-                val message = "in test ${test.testNum} $clipType"
+                val message = "in test ${test.number} $clipType"
                 val results = listOf(reused, clipperOf(test)).map { clipper ->
                     val closed = Paths64()
                     val open = Paths64()
-                    clipper.execute(clipType, test.fillRule!!, closed, open)
+                    clipper.execute(clipType, test.fillRule, closed, open)
                     "$closed $open"
                 }
                 assertEquals(results[1], results[0], message)
                 val trees = listOf(reused, clipperOf(test)).map { clipper ->
                     val tree = PolyTree64()
                     val open = Paths64()
-                    clipper.execute(clipType, test.fillRule!!, tree, open)
+                    clipper.execute(clipType, test.fillRule, tree, open)
                     "${Clipper.polyTreeToPaths64(tree)} $open"
                 }
                 assertEquals(trees[1], trees[0], message)

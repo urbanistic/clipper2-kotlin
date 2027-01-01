@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 class PolytreeTest {
     @Test
-    fun polytree3() {
+    fun polytreeHoles8() {
         // #942
         val subject = Paths64()
         subject.add(Clipper.makePath(longArrayOf(1588700, -8717600, 1616200, -8474800, 1588700, -8474800)))
@@ -64,7 +64,7 @@ class PolytreeTest {
     }
 
     @Test
-    fun polytree4() {
+    fun polytreeHoles9() {
         // #957
         val subject = Paths64()
         subject.add(Clipper.makePath(longArrayOf(77910, 46865, 78720, 46865, 78720, 48000, 77910, 48000, 77910, 46865)))
@@ -107,7 +107,7 @@ class PolytreeTest {
     }
 
     @Test
-    fun polytree5() { // #973
+    fun polytreeHoles10() { // #973
         val subject = Paths64()
         subject.add(Clipper.makePath(longArrayOf(0, 0, 79530, 0, 79530, 940, 0, 940, 0, 0)))
         subject.add(Clipper.makePath(longArrayOf(0, 33360, 79530, 33360, 79530, 34300, 0, 34300, 0, 33360)))

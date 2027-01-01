@@ -25,8 +25,8 @@ which step is next and lists the known differences.
 - `clipper2/offset`: `ClipperOffset` builds the offset paths and unites them. `GroupOrienter`: which groups are wound
   negatively and which holes are stray, with `BoundsTree` (R-tree) and `ExactArea` (128 bit).
 - `clipper2/rectClip`, `clipper2/Minkowski.kt`: the other operations.
-- `src/commonTest/kotlin/clipper2/upstream`: the tests of upstream. `ReferenceTest` compares with results from C++.
-- `tangible`: by-reference helpers left over from the Java conversion. Nothing in the library uses them any more.
+- `src/commonTest/kotlin/clipper2/upstream`: the tests of upstream, with the names of C++. `ReferenceTest` compares
+  with results from C++. `loadTestCases` reads upstream's text files.
 
 `ClipperD` scales doubles by the next power of two above 10^precision (exact, as in C++), runs the 64-bit engine and
 scales back. The double versions of offset, rect clip, Minkowski and `trimCollinear` scale by 10^precision, also as in C++.

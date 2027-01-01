@@ -667,14 +667,3 @@ public final class clipper2/rectClip/RectClipLines : clipper2/rectClip/RectClip 
 	public fun execute (Lclipper2/core/Paths64;Z)Lclipper2/core/Paths64;
 }
 
-public class tangible/OutObject {
-	public fun <init> (Ljava/lang/Object;)V
-	public final fun getArgValue ()Ljava/lang/Object;
-	public final fun setArgValue (Ljava/lang/Object;)V
-}
-
-public final class tangible/RefObject : tangible/OutObject {
-	public fun <init> (Ljava/lang/Object;)V
-	public final fun RefObject (Ljava/lang/Object;)V
-}
-
